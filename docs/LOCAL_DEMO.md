@@ -70,5 +70,25 @@ owner-app/server/.venv/bin/python scripts/demo_data.py show
 - `KEEPER_PORT=8080 ./scripts/start-demo.sh`: 포트 변경
 - `KEEPER_PORT=8080 ./scripts/check-demo.sh`: 같은 포트 점검
 - `KEEPER_SETUP_CHECK_ONLY=1 ./scripts/setup-macos.sh`: 설치 없이 시스템 명령만 확인
+- `OPENAI_API_KEY=... ./scripts/start-demo.sh`: 저장된 매장 정보로만 답하는 OpenAI Responses API 경로 활성화
+- `OPENAI_MODEL=gpt-6-luna`: Responses API 모델 변경. 지정하지 않으면 `gpt-6-luna`
 
 시연 DB·미디어는 `.demo`에만 저장되고 `.gitignore`로 제외됩니다.
+
+## 5. AI 매장 안내 시연
+
+점주 앱에서 `설정 > AI 매장 안내`를 열어 기본 안내와 FAQ를 저장합니다. API 키 없이도 영업시간, 위치, 결제, 환불, 출입, 연락처와 저장된 FAQ에 명확히 일치하는 질문은 서버에서 즉시 답합니다.
+
+선택적으로 OpenAI 경로를 확인하려면 키를 셸 환경에만 설정한 뒤 서버를 다시 시작합니다.
+
+```bash
+./scripts/stop-demo.sh
+OPENAI_API_KEY='환경에서 받은 키' OPENAI_MODEL='gpt-6-luna' ./scripts/start-demo.sh
+```
+
+`OPENAI_API_KEY`는 DB, 점주 브라우저, Android 앱과 서버 로그에 저장하거나 반환하지 않습니다. 점주가 입력한 매장 정보와 현재 고객 질문만 Responses API 입력으로 보내며, 고객 질문은 서버 지시와 분리됩니다. 저장된 정보로 확실히 답할 수 없거나 API 키가 없거나 외부 호출이 실패하면 기존 점주 문의 흐름으로 전환됩니다.
+
+키오스크 홈에서 `AI에게 질문`을 눌러 알려진 질문과 모르는 질문을 각각 확인합니다.
+
+- 알려진 질문 예: `영업시간이 어떻게 되나요?` → 저장한 영업시간 표시 및 자동 음성 재생
+- 모르는 질문 예: `오늘 날씨가 어때요?` → 점주 문의 접수 화면

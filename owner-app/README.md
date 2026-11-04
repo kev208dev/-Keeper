@@ -3,6 +3,8 @@
 
 무인매장 점주용 앱 #Keeper입니다. 점주 앱(React)과 서버(FastAPI)로 구성되고, 무인 매장의 관리용 앱이 서버로 이벤트를 보냅니다.
 
+점주는 `설정 > AI 매장 안내`에서 소개, 영업시간, 위치, 결제·환불·출입 안내, 연락처와 FAQ를 관리할 수 있습니다. 키오스크는 이 정보에 근거한 질문에 텍스트와 Supertonic 3 음성으로 답하고, 모르는 질문은 기존 고객 문의로 전달합니다.
+
 ## 실행
 
 먼저 프로젝트 폴더에서 패키지를 설치합니다.
@@ -127,6 +129,16 @@ docker run -p 8000:8000 -v keeper-data:/data keeper
 - **공지사항:** `python -m keeper.notices "제목" "내용"`으로 등록합니다. 모든 매장의 점주에게 같은 공지가 보입니다.
 
 설정 항목은 `.env.example`에 있습니다. DB 구조를 바꿀 때는 `server/keeper/db.py`의 `MIGRATIONS` 맨 뒤에 추가합니다.
+
+### 선택적 OpenAI 답변
+
+구조화된 항목과 FAQ는 외부 API 없이 답합니다. 추가적인 자연어 표현을 처리하려면 서버 프로세스에만 `OPENAI_API_KEY`를 설정합니다. 모델은 `OPENAI_MODEL`로 변경할 수 있고 기본값은 `gpt-6-luna`입니다.
+
+```bash
+OPENAI_API_KEY='환경에서 받은 키' OPENAI_MODEL='gpt-6-luna' .venv/Scripts/python -m uvicorn asgi:app --port 8000
+```
+
+키는 DB나 클라이언트에 저장하지 않습니다. 서버는 점주가 저장한 매장 정보만 근거로 사용하도록 지시하며, 답을 확정할 수 없거나 외부 API가 실패하면 `needs_owner`를 반환해 키오스크가 점주 문의를 생성합니다.
 
 개발용 스크립트(`seed.py`, `simulator.py`, `clear_dev_data.py`, `issue_device_key.py`)는 배포 이미지에 들어가지 않습니다.
 
