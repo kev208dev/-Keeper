@@ -13,8 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
 
 from . import repository
+from .assistant import AnswerProvider, OpenAIResponsesProvider, answer_question
 from .db import connect, init_db
 from .schemas import (
+    AssistantQuestion,
     ConfirmRequest,
     IngestEvent,
     KioskVoiceRequest,
@@ -80,12 +82,17 @@ def create_app(
     production: bool | None = None,
     media_root: str | Path | None = None,
     max_media_bytes: int = MAX_MEDIA_BYTES,
+    assistant_provider: AnswerProvider | None = None,
 ) -> FastAPI:
     path = db_path or os.environ.get("KEEPER_DB_PATH", DEFAULT_DB_PATH)
     static_dir = static_dir or os.environ.get("KEEPER_STATIC_DIR")
     media_path = Path(media_root or os.environ.get("KEEPER_MEDIA_ROOT", DEFAULT_MEDIA_ROOT)).resolve()
     if production is None:
         production = os.environ.get("KEEPER_ENV") == "production"
+    if assistant_provider is None and os.environ.get("OPENAI_API_KEY"):
+        assistant_provider = OpenAIResponsesProvider(
+            os.environ["OPENAI_API_KEY"], os.environ.get("OPENAI_MODEL", "gpt-6-luna")
+        )
 
     init_db(path)
     app = FastAPI(
@@ -399,6 +406,17 @@ def create_app(
     ):
         repository.mark_device_seen(conn, x_device_key, clock())
         return {"voice": repository.get_kiosk_voice(conn, store_id)}
+
+    @app.post("/ingest/assistant/answer")
+    def assistant_answer(
+        body: AssistantQuestion,
+        x_device_key: str | None = Header(default=None),
+        store_id: str = Depends(device_store),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        repository.mark_device_seen(conn, x_device_key, clock())
+        config = repository.get_assistant_config(conn, store_id)
+        return answer_question(config, body.question, assistant_provider).to_dict()
 
     @app.post("/ingest/events", status_code=status.HTTP_202_ACCEPTED)
     def ingest(

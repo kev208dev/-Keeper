@@ -154,6 +154,12 @@ class StoreAssistantConfig(BaseModel):
     faqs: list[StoreFaq] = Field(max_length=20)
 
 
+class AssistantQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
 class NotificationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
