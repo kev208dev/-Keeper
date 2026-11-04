@@ -98,6 +98,9 @@ export function createHttpApi(baseUrl: string, token: string): KeeperApi & { log
     updateKioskVoice: async (voice) => {
       await send('/api/store/voice', 'PUT', { voice })
     },
+    updateAssistantConfig: async (config) => {
+      await send('/api/store/assistant', 'PUT', config)
+    },
     updateNotificationSettings: async (settings) => {
       await send('/api/notification-settings', 'PUT', settings)
     },

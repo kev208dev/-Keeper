@@ -548,7 +548,12 @@ describe('리포트', () => {
 
 describe('설정', () => {
   function renderSettings(props: Partial<Parameters<typeof SettingsPage>[0]> = {}) {
-    const handlers = { onRename: vi.fn(async () => true), onVoiceChange: vi.fn(async () => true), onLogout: vi.fn() }
+    const handlers = {
+      onRename: vi.fn(async () => true),
+      onVoiceChange: vi.fn(async () => true),
+      onAssistantChange: vi.fn(async () => true),
+      onLogout: vi.fn(),
+    }
     render(<SettingsPage store={store} integration={onlineIntegration} cameras={cameras} {...handlers} {...props} />)
     return handlers
   }
@@ -598,6 +603,77 @@ describe('설정', () => {
 
     expect(onVoiceChange).toHaveBeenCalledWith('M4')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  test('저장된 AI 매장 안내와 FAQ를 불러온다', async () => {
+    renderSettings()
+
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+
+    expect(screen.getByLabelText('매장 소개')).toHaveValue(store.assistant.intro)
+    expect(screen.getByLabelText('영업시간')).toHaveValue(store.assistant.hours)
+    expect(screen.getByLabelText('FAQ 질문')).toHaveValue(store.assistant.faqs[0].question)
+    expect(screen.getByLabelText('FAQ 답변')).toHaveValue(store.assistant.faqs[0].answer)
+  })
+
+  test('AI 안내를 편집하고 FAQ를 추가해 저장한다', async () => {
+    const onAssistantChange = vi.fn(async () => true)
+    renderSettings({ onAssistantChange })
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+
+    await userEvent.clear(screen.getByLabelText('매장 소개'))
+    await userEvent.type(screen.getByLabelText('매장 소개'), '새 매장 소개')
+    await userEvent.click(screen.getByRole('button', { name: 'FAQ 추가' }))
+    const questions = screen.getAllByLabelText('FAQ 질문')
+    const answers = screen.getAllByLabelText('FAQ 답변')
+    await userEvent.type(questions[1], '와이파이가 있나요?')
+    await userEvent.type(answers[1], '무료 와이파이는 제공하지 않습니다.')
+    await userEvent.click(screen.getByRole('button', { name: 'AI 안내 저장' }))
+
+    expect(onAssistantChange).toHaveBeenCalledWith({
+      ...store.assistant,
+      intro: '새 매장 소개',
+      faqs: [
+        ...store.assistant.faqs,
+        { question: '와이파이가 있나요?', answer: '무료 와이파이는 제공하지 않습니다.' },
+      ],
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  test('기존 FAQ를 삭제할 수 있다', async () => {
+    const onAssistantChange = vi.fn(async () => true)
+    renderSettings({ onAssistantChange })
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'FAQ 1 삭제' }))
+    await userEvent.click(screen.getByRole('button', { name: 'AI 안내 저장' }))
+
+    expect(onAssistantChange).toHaveBeenCalledWith({ ...store.assistant, faqs: [] })
+  })
+
+  test('FAQ는 20개를 넘게 추가할 수 없다', async () => {
+    const fullStore = {
+      ...store,
+      assistant: {
+        ...store.assistant,
+        faqs: Array.from({ length: 20 }, (_, index) => ({ question: `질문 ${index + 1}`, answer: '답변' })),
+      },
+    }
+    renderSettings({ store: fullStore })
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+
+    expect(screen.getByRole('button', { name: 'FAQ 추가' })).toBeDisabled()
+  })
+
+  test('AI 안내 저장 실패 시 편집 창을 유지해 다시 시도할 수 있다', async () => {
+    renderSettings({ onAssistantChange: vi.fn(async () => false) })
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'AI 안내 저장' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'AI 안내 저장' })).toBeEnabled())
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   test('저장에 실패하면 창을 닫지 않고 다시 시도할 수 있다', async () => {

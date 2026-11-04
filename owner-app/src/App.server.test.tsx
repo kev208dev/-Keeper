@@ -76,7 +76,9 @@ function createFakeServer() {
     if (input.match(/^\/api\/inquiries\/.+\/replies$/)) {
       return respond({ id: 'r1', body: '답변', sentAt: '2026-10-23T14:10:00+09:00', delivered: false }, 201)
     }
-    if (input === '/api/store' || input === '/api/notification-settings') return respond(null, 204)
+    if (input === '/api/store' || input === '/api/store/assistant' || input === '/api/notification-settings') {
+      return respond(null, 204)
+    }
     if (input === '/api/notices') return respond([])
     if (input === '/api/auth/logout') return respond(null, 204)
     return respond({}, 404)
@@ -349,7 +351,7 @@ describe('서버 데이터', () => {
     expect(server.calls).toContainEqual({ method: 'GET', url: '/api/alerts/none' })
   })
 
-  test('답변, 매장 이름, 알림 설정을 서버에 저장한다', async () => {
+  test('답변, 매장 이름, AI 안내, 알림 설정을 서버에 저장한다', async () => {
     const server = createFakeServer()
     signedIn()
     window.location.hash = '#inquiries'
@@ -367,6 +369,13 @@ describe('서버 데이터', () => {
     await userEvent.type(screen.getByLabelText('매장 이름'), '2호점{Enter}')
     await vi.waitFor(() => expect(server.lastBody).toEqual({ name: `${store.name}2호점` }))
     expect(server.calls).toContainEqual({ method: 'PATCH', url: '/api/store' })
+
+    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
+    await userEvent.clear(screen.getByLabelText('매장 소개'))
+    await userEvent.type(screen.getByLabelText('매장 소개'), '서버 저장 소개')
+    await userEvent.click(screen.getByRole('button', { name: 'AI 안내 저장' }))
+    await vi.waitFor(() => expect(server.lastBody).toEqual({ ...store.assistant, intro: '서버 저장 소개' }))
+    expect(server.calls).toContainEqual({ method: 'PUT', url: '/api/store/assistant' })
 
     window.location.hash = '#settings/notifications'
     await userEvent.click(await screen.findByRole('switch', { name: '알림 소리' }))

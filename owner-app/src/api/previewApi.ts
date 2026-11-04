@@ -5,7 +5,20 @@ import type { KeeperApi } from './types'
 export function createPreviewApi(): KeeperApi {
   return {
     getDashboard: async () => ({
-      store: { name: '내 매장', voice: 'F1' },
+      store: {
+        name: '내 매장',
+        voice: 'F1',
+        assistant: {
+          intro: '',
+          hours: '',
+          location: '',
+          paymentGuide: '',
+          refundPolicy: '',
+          accessGuide: '',
+          contact: '',
+          faqs: [],
+        },
+      },
       integration: { status: 'waiting', lastSeenAt: null },
       cameras: [],
       alerts: [],
@@ -30,6 +43,7 @@ export function createPreviewApi(): KeeperApi {
     },
     renameStore: async () => {},
     updateKioskVoice: async () => {},
+    updateAssistantConfig: async () => {},
     updateNotificationSettings: async () => {},
     getNotices: async () => [],
   }

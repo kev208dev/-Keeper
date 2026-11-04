@@ -11,6 +11,7 @@ import type {
   Reply,
   Resolution,
   Store,
+  StoreAssistantConfig,
 } from '../domain/types'
 
 export type Dashboard = {
@@ -47,6 +48,7 @@ export interface KeeperApi {
   replyInquiry(id: string, body: string): Promise<Reply>
   renameStore(name: string): Promise<void>
   updateKioskVoice(voice: KioskVoice): Promise<void>
+  updateAssistantConfig(config: StoreAssistantConfig): Promise<void>
   updateNotificationSettings(settings: NotificationSettings): Promise<void>
   getNotices(): Promise<Notice[]>
 }

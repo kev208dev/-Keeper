@@ -17,7 +17,20 @@ import type {
 // 예시 데이터가 기준으로 삼는 현재 시각
 export const demoNow = new Date('2026-10-23T15:00:00+09:00')
 
-export const store: Store = { name: '우리동네 아이스크림점', voice: 'F1' }
+export const store: Store = {
+  name: '우리동네 아이스크림점',
+  voice: 'F1',
+  assistant: {
+    intro: '24시간 운영하는 무인 아이스크림 매장입니다.',
+    hours: '매일 24시간',
+    location: '서울시 중구 테스트로 1',
+    paymentGuide: '키오스크에서 카드와 간편결제를 사용할 수 있습니다.',
+    refundPolicy: '결제 후 7일 안에 점주에게 문의해 주세요.',
+    accessGuide: '입구 QR 리더에 출입 코드를 보여주세요.',
+    contact: '02-1234-5678',
+    faqs: [{ question: '봉투는 어디 있나요?', answer: '키오스크 오른쪽에 있습니다.' }],
+  },
+}
 
 export const onlineIntegration: Integration = {
   status: 'online',
@@ -212,6 +225,9 @@ export function createFixtureApi(overrides: Partial<Dashboard> = {}): KeeperApi 
     },
     updateKioskVoice: async (voice) => {
       current = { ...current, store: { ...current.store, voice } }
+    },
+    updateAssistantConfig: async (assistant) => {
+      current = { ...current, store: { ...current.store, assistant } }
     },
     updateNotificationSettings: async (settings) => {
       current = { ...current, notificationSettings: settings }

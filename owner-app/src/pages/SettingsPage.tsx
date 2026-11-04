@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Sheet } from '../components/common'
 import { Chevron, Icon, type IconName } from '../components/icons'
 import { getConnectedCount, getIntegrationBadge } from '../domain/rules'
-import type { Camera, Integration, KioskVoice, Store } from '../domain/types'
+import type { Camera, Integration, KioskVoice, Store, StoreAssistantConfig } from '../domain/types'
 import { NOTICES_HASH, NOTIFICATION_SETTINGS_HASH } from '../tabs'
 
 const MAX_STORE_NAME_LENGTH = 100
@@ -146,7 +146,129 @@ function VoiceForm({
   )
 }
 
-type SheetId = 'store' | 'voice' | 'camera' | keyof typeof guides
+const ASSISTANT_FIELDS: { key: Exclude<keyof StoreAssistantConfig, 'faqs'>; label: string; placeholder: string }[] = [
+  { key: 'intro', label: '매장 소개', placeholder: '예: 24시간 운영하는 무인 편의점입니다.' },
+  { key: 'hours', label: '영업시간', placeholder: '예: 매일 오전 6시부터 자정까지' },
+  { key: 'location', label: '위치 안내', placeholder: '주소와 찾아오는 방법' },
+  { key: 'paymentGuide', label: '결제 안내', placeholder: '지원하는 결제 수단과 결제 방법' },
+  { key: 'refundPolicy', label: '환불·교환 정책', placeholder: '환불·교환 조건과 문의 방법' },
+  { key: 'accessGuide', label: '출입 안내', placeholder: '입장과 퇴장 방법' },
+  { key: 'contact', label: '연락처', placeholder: '전화번호 또는 문의 방법' },
+]
+
+function AssistantForm({
+  config,
+  onSave,
+  onClose,
+}: {
+  config: StoreAssistantConfig
+  onSave: (config: StoreAssistantConfig) => Promise<boolean>
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState<StoreAssistantConfig>(() => ({
+    ...config,
+    faqs: config.faqs.map((faq) => ({ ...faq })),
+  }))
+  const [saving, setSaving] = useState(false)
+  const faqsValid = draft.faqs.every((faq) => faq.question.trim() && faq.answer.trim())
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saving || !faqsValid) return
+    const next = {
+      ...draft,
+      faqs: draft.faqs.map((faq) => ({ question: faq.question.trim(), answer: faq.answer.trim() })),
+    }
+    setSaving(true)
+    if (await onSave(next)) onClose()
+    else setSaving(false)
+  }
+
+  return (
+    <Sheet
+      title="AI 매장 안내"
+      description="저장된 내용만 키오스크 답변에 사용하며, 모르는 질문은 점주 문의로 전환됩니다."
+      onClose={onClose}
+    >
+      <form className="assistant-form" onSubmit={(event) => void submit(event)}>
+        {ASSISTANT_FIELDS.map((field) => (
+          <label className="assistant-field" key={field.key}>
+            <span>{field.label}</span>
+            <textarea
+              aria-label={field.label}
+              maxLength={1000}
+              placeholder={field.placeholder}
+              value={draft[field.key]}
+              onChange={(event) => setDraft((current) => ({ ...current, [field.key]: event.target.value }))}
+            />
+          </label>
+        ))}
+        <div className="assistant-faq-head">
+          <strong>자주 묻는 질문</strong>
+          <span>{draft.faqs.length}/20</span>
+        </div>
+        {draft.faqs.map((faq, index) => (
+          <fieldset className="assistant-faq" key={index}>
+            <legend>FAQ {index + 1}</legend>
+            <label>
+              <span>FAQ 질문</span>
+              <input
+                aria-label="FAQ 질문"
+                maxLength={200}
+                value={faq.question}
+                onChange={(event) => setDraft((current) => ({
+                  ...current,
+                  faqs: current.faqs.map((item, itemIndex) =>
+                    itemIndex === index ? { ...item, question: event.target.value } : item),
+                }))}
+              />
+            </label>
+            <label>
+              <span>FAQ 답변</span>
+              <textarea
+                aria-label="FAQ 답변"
+                maxLength={1000}
+                value={faq.answer}
+                onChange={(event) => setDraft((current) => ({
+                  ...current,
+                  faqs: current.faqs.map((item, itemIndex) =>
+                    itemIndex === index ? { ...item, answer: event.target.value } : item),
+                }))}
+              />
+            </label>
+            <button
+              type="button"
+              className="assistant-remove"
+              aria-label={`FAQ ${index + 1} 삭제`}
+              onClick={() => setDraft((current) => ({
+                ...current,
+                faqs: current.faqs.filter((_, itemIndex) => itemIndex !== index),
+              }))}
+            >
+              삭제
+            </button>
+          </fieldset>
+        ))}
+        <button
+          type="button"
+          className="assistant-add"
+          disabled={draft.faqs.length >= 20}
+          onClick={() => setDraft((current) => ({
+            ...current,
+            faqs: [...current.faqs, { question: '', answer: '' }],
+          }))}
+        >
+          FAQ 추가
+        </button>
+        <button type="submit" className="btn primary btn--block" disabled={saving || !faqsValid}>
+          AI 안내 저장
+        </button>
+      </form>
+    </Sheet>
+  )
+}
+
+type SheetId = 'store' | 'voice' | 'assistant' | 'camera' | keyof typeof guides
 
 type Props = {
   store: Store
@@ -154,10 +276,11 @@ type Props = {
   cameras: Camera[]
   onRename: (name: string) => Promise<boolean>
   onVoiceChange: (voice: KioskVoice) => Promise<boolean>
+  onAssistantChange: (config: StoreAssistantConfig) => Promise<boolean>
   onLogout?: () => void
 }
 
-export default function SettingsPage({ store, integration, cameras, onRename, onVoiceChange, onLogout }: Props) {
+export default function SettingsPage({ store, integration, cameras, onRename, onVoiceChange, onAssistantChange, onLogout }: Props) {
   const [sheet, setSheet] = useState<SheetId | null>(null)
   const badge = getIntegrationBadge(integration)
   const connected = getConnectedCount(cameras)
@@ -190,6 +313,9 @@ export default function SettingsPage({ store, integration, cameras, onRename, on
         <SettingButton onClick={() => setSheet('voice')}>
           <SettingRow icon="information" name="키오스크 음성" desc={`${store.voice} · 여성 5개 / 남성 5개`} />
         </SettingButton>
+        <SettingButton onClick={() => setSheet('assistant')}>
+          <SettingRow icon="information" name="AI 매장 안내" desc={`기본 안내 · FAQ ${store.assistant.faqs.length}개`} />
+        </SettingButton>
       </div>
 
       <div className="group-title">알림 및 소식</div>
@@ -221,6 +347,9 @@ export default function SettingsPage({ store, integration, cameras, onRename, on
       {sheet === 'store' && <StoreForm name={store.name} onRename={onRename} onClose={closeSheet} />}
       {sheet === 'voice' && (
         <VoiceForm voice={store.voice} onSave={onVoiceChange} onClose={closeSheet} />
+      )}
+      {sheet === 'assistant' && (
+        <AssistantForm config={store.assistant} onSave={onAssistantChange} onClose={closeSheet} />
       )}
       {sheet === 'camera' && (
         <Sheet

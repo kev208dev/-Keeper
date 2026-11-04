@@ -78,6 +78,7 @@ export default function OwnerApp({ api, startAt, pollMs, onUnauthorized, onLogou
     replyInquiry,
     renameStore,
     updateKioskVoice,
+    updateAssistantConfig,
     updateNotificationSettings,
   } = useDashboard(api, now, { pollMs, onUnauthorized })
   const [route, setRoute] = useState(() => parseRoute(window.location.hash))
@@ -217,6 +218,7 @@ export default function OwnerApp({ api, startAt, pollMs, onUnauthorized, onLogou
             cameras={cameras}
             onRename={renameStore}
             onVoiceChange={updateKioskVoice}
+            onAssistantChange={updateAssistantConfig}
             onLogout={onLogout}
           />
         )}

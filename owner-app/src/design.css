@@ -199,6 +199,21 @@ svg{flex-shrink:0}
 .modal p{font-size:15px;color:#727e8e;line-height:1.6;margin:0 0 22px}
 .modal button{display:block;width:100%;height:48px;border-radius:12px;background:#eef2f8;text-align:center;margin-top:8px;font-weight:660;font-size:15px}
 .modal button:last-child{color:#276df3}
+.assistant-form{max-height:62vh;overflow-y:auto;padding-right:4px;text-align:left}
+.assistant-field,.assistant-faq label{display:block;margin:0 0 14px;font-size:13px;font-weight:650;color:#596575}
+.assistant-field span,.assistant-faq label span{display:block;margin-bottom:7px}
+.assistant-field textarea,.assistant-faq input,.assistant-faq textarea{display:block;width:100%;border:1px solid #dfe5ec;border-radius:11px;padding:11px 12px;background:#f8fafc;color:#202530;font:inherit;font-size:14px;line-height:1.45;resize:vertical}
+.assistant-field textarea{min-height:68px}
+.assistant-faq-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 10px;font-size:14px}
+.assistant-faq-head span{color:#8993a1;font-size:13px}
+.assistant-faq{border:1px solid #e4e8ee;border-radius:13px;padding:12px;margin:0 0 12px}
+.assistant-faq legend{padding:0 5px;font-size:13px;font-weight:700;color:#667281}
+.assistant-faq textarea{min-height:62px}
+.assistant-form .assistant-remove,.assistant-form .assistant-add{height:40px;margin:4px 0 12px;border:1px solid #dfe5ec;background:#fff;color:#667281}
+.assistant-form .assistant-remove{margin-left:auto;width:auto;padding:0 14px}
+.assistant-form .assistant-add{width:100%}
+.assistant-form .btn{margin:8px 0 0;background:#276df3;color:#fff}
+.assistant-form button:disabled{opacity:.5}
 .fineprint{font-size:13px;color:#8793a2;line-height:1.65}
 .wide-action{margin:15px 22px 0;display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 15px;text-align:center;font-weight:650;font-size:15px}
 [hidden]{display:none!important}
