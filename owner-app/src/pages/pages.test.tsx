@@ -548,7 +548,7 @@ describe('리포트', () => {
 
 describe('설정', () => {
   function renderSettings(props: Partial<Parameters<typeof SettingsPage>[0]> = {}) {
-    const handlers = { onRename: vi.fn(async () => true), onLogout: vi.fn() }
+    const handlers = { onRename: vi.fn(async () => true), onVoiceChange: vi.fn(async () => true), onLogout: vi.fn() }
     render(<SettingsPage store={store} integration={onlineIntegration} cameras={cameras} {...handlers} {...props} />)
     return handlers
   }
@@ -585,6 +585,18 @@ describe('설정', () => {
     await userEvent.click(screen.getByRole('button', { name: '저장' }))
 
     expect(onRename).toHaveBeenCalledWith('새 매장')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  })
+
+  test('점주가 키오스크 음성을 여성과 남성 모델 중에서 선택한다', async () => {
+    const onVoiceChange = vi.fn(async () => true)
+    renderSettings({ onVoiceChange })
+
+    await userEvent.click(screen.getByRole('button', { name: /키오스크 음성/ }))
+    await userEvent.selectOptions(screen.getByLabelText('음성 모델'), 'M4')
+    await userEvent.click(screen.getByRole('button', { name: '저장' }))
+
+    expect(onVoiceChange).toHaveBeenCalledWith('M4')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 

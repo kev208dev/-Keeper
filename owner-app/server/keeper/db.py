@@ -142,8 +142,13 @@ CREATE INDEX IF NOT EXISTS replies_by_target
   ON inquiry_replies (store_id, target_device_id, delivered, sent_ts);
 """
 
+KIOSK_VOICE = """
+ALTER TABLE stores ADD COLUMN voice TEXT NOT NULL DEFAULT 'F1'
+  CHECK (voice IN ('F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'));
+"""
+
 # DB 구조를 바꿀 때는 기존 항목을 고치지 않고 맨 뒤에 추가한다
-MIGRATIONS = [SCHEMA, AUTH_ATTEMPTS, OWNER_FEATURES, KIOSK_MEDIA]
+MIGRATIONS = [SCHEMA, AUTH_ATTEMPTS, OWNER_FEATURES, KIOSK_MEDIA, KIOSK_VOICE]
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

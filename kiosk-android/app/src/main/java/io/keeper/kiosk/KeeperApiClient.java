@@ -63,6 +63,10 @@ public final class KeeperApiClient {
     return replies;
   }
 
+  public String pullVoice() throws IOException {
+    return request("/ingest/settings", new JSONObject()).optString("voice", "");
+  }
+
   public void acknowledgeReply(String replyId) throws IOException {
     String encoded = URLEncoder.encode(replyId, StandardCharsets.UTF_8.name()).replace("+", "%20");
     request("/ingest/replies/" + encoded + "/delivered", new JSONObject());

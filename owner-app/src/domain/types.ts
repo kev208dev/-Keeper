@@ -1,7 +1,10 @@
 export type Tone = 'red' | 'orange' | 'green' | 'blue'
 
+export type KioskVoice = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'M1' | 'M2' | 'M3' | 'M4' | 'M5'
+
 export type Store = {
   name: string
+  voice: KioskVoice
 }
 
 // waiting은 관리용 앱이 한 번도 연결된 적 없음, offline은 연결이 끊긴 상태

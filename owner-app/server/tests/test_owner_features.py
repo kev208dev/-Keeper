@@ -254,6 +254,22 @@ class TestStoreName:
         assert store.client.patch("/api/store", json={"name": "새 매장"}).status_code == 401
 
 
+class TestKioskVoice:
+    def test_owner_choice_is_returned_to_the_kiosk(self, store):
+        headers = store.login()
+
+        assert store.dashboard(headers)["store"]["voice"] == "F1"
+        response = store.client.put("/api/store/voice", json={"voice": "M5"}, headers=headers)
+
+        assert response.status_code == 204
+        assert store.dashboard(headers)["store"]["voice"] == "M5"
+        device = store.client.post(
+            "/ingest/settings", headers={"X-Device-Key": store.device_key}
+        )
+        assert device.status_code == 200
+        assert device.json() == {"voice": "M5"}
+
+
 class TestNotificationSettings:
     SETTINGS = {"push": True, "alert": False, "door": True, "inquiry": False, "camera": True, "sound": False}
 

@@ -4,6 +4,7 @@ import type {
   Clip,
   Inquiry,
   Integration,
+  KioskVoice,
   Notice,
   NotificationSettings,
   Period,
@@ -45,6 +46,7 @@ export interface KeeperApi {
   markInquiryRead(id: string): Promise<void>
   replyInquiry(id: string, body: string): Promise<Reply>
   renameStore(name: string): Promise<void>
+  updateKioskVoice(voice: KioskVoice): Promise<void>
   updateNotificationSettings(settings: NotificationSettings): Promise<void>
   getNotices(): Promise<Notice[]>
 }

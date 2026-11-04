@@ -7,6 +7,7 @@
 - 가로 화면, 전체 화면, 손가락 터치
 - 로컬 서버 문의·답변 폴링, 중복 방지, 재시도, 앱 재실행 복구
 - Supertonic 3 한국어 음성의 기기 내 오프라인 생성
+- 점주 앱에서 여성 F1~F5·남성 M1~M5 선택 후 연결된 키오스크에 자동 동기화
 
 웹 화면을 감싼 앱이 아니라 Java 기반 네이티브 앱입니다. 서버 주소와 기기 키는 소스에 없으며 앱의 `개발자 설정`에서 저장합니다.
 
@@ -36,7 +37,7 @@ cd kiosk-android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
-생성물은 `kiosk-android/app/build/outputs/apk/debug/app-debug.apk`입니다. 확인된 빌드는 모델 포함 약 423MB였고 SHA-256은 `335b160ee128ea078374ca5db426403eb068b4b3a7a36e78156cc91fdc215fbd`입니다.
+생성물은 `kiosk-android/app/build/outputs/apk/debug/app-debug.apk`입니다. 확인된 빌드는 모델 포함 약 423MB였고 SHA-256은 `43fa5a740273a0dc0deb726416496fc1fd8f61b4b4b6ad637d3ef5d6a03c1eba`입니다.
 
 ## 설치와 연결
 
@@ -53,17 +54,19 @@ adb shell am start -n io.keeper.kiosk.debug/io.keeper.kiosk.MainActivity
 1. 서버: `http://<MacBook Wi-Fi IP>:8000`
 2. 기기 키: `.demo/credentials.json`의 `deviceKey`
 3. `연결 테스트`
-4. 목소리·속도·음량 선택 후 저장
+4. 속도·음량 선택 후 저장
+
+목소리는 점주 앱의 `설정 > 키오스크 음성`에서 여성 F1~F5 또는 남성 M1~M5 중 하나를 선택합니다. 저장된 값은 키오스크의 기존 폴링 주기에 맞춰 약 5초 안에 반영됩니다. 서버가 이 기능을 지원하지 않거나 일시적으로 연결되지 않아도 키오스크는 마지막으로 저장된 목소리와 문의·답변 기능을 계속 사용합니다.
 
 로컬 HTTP 허용은 debug manifest에만 있습니다. main/release manifest는 cleartext를 막습니다. 운영 외부망에는 HTTPS를 사용해야 합니다.
 
 ## 실기기 확인 항목
 
-현재 자동 검증과 APK 빌드는 완료했지만 연결된 Android 기기가 없어 다음은 남아 있습니다.
+Samsung Galaxy Tab S8 Ultra Wi-Fi(SM-X900, Android 16)에서 APK 설치, 가로 전체 화면, 터치, 화면 전환, Supertonic 모델 초기화와 한국어 음성 출력을 확인했습니다. 점주 앱에서 M4를 선택했을 때 서버 저장값과 키오스크 로컬 설정이 M4로 동기화되는 것도 확인했습니다.
 
-- 최초 모델 복사·ONNX 초기화 시간과 메모리
-- 한국어 발음, 음량, 실제 태블릿 스피커 지연
-- 회전 고정·전체 화면·키보드·터치 영역
+다음은 추가 확인이 필요합니다.
+
+- M4를 포함한 10개 목소리 각각의 발음·음색 육안/청취 확인
 - Wi-Fi 끊김/재연결과 백그라운드 복귀
 
 답변 ACK는 답변 화면을 실제로 그린 다음 큐에 들어가며, 실패하면 앱 재실행 후 같은 답변 ID로 재시도합니다.

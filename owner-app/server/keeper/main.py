@@ -17,6 +17,7 @@ from .db import connect, init_db
 from .schemas import (
     ConfirmRequest,
     IngestEvent,
+    KioskVoiceRequest,
     LoginRequest,
     NotificationSettings,
     ReplyRequest,
@@ -337,6 +338,14 @@ def create_app(
     ):
         repository.rename_store(conn, store_id, body.name)
 
+    @app.put("/api/store/voice", status_code=status.HTTP_204_NO_CONTENT)
+    def update_kiosk_voice(
+        body: KioskVoiceRequest,
+        store_id: str = Depends(owner_store),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        repository.save_kiosk_voice(conn, store_id, body.voice)
+
     @app.put("/api/notification-settings", status_code=status.HTTP_204_NO_CONTENT)
     def update_notification_settings(
         body: NotificationSettings,
@@ -372,6 +381,15 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         repository.mark_device_seen(conn, x_device_key, clock())
+
+    @app.post("/ingest/settings")
+    def device_settings(
+        x_device_key: str | None = Header(default=None),
+        store_id: str = Depends(device_store),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        repository.mark_device_seen(conn, x_device_key, clock())
+        return {"voice": repository.get_kiosk_voice(conn, store_id)}
 
     @app.post("/ingest/events", status_code=status.HTTP_202_ACCEPTED)
     def ingest(

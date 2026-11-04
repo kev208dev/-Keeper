@@ -5,7 +5,7 @@ import type { KeeperApi } from './types'
 export function createPreviewApi(): KeeperApi {
   return {
     getDashboard: async () => ({
-      store: { name: '내 매장' },
+      store: { name: '내 매장', voice: 'F1' },
       integration: { status: 'waiting', lastSeenAt: null },
       cameras: [],
       alerts: [],
@@ -29,6 +29,7 @@ export function createPreviewApi(): KeeperApi {
       throw new ApiError(404, '문의를 찾을 수 없습니다.')
     },
     renameStore: async () => {},
+    updateKioskVoice: async () => {},
     updateNotificationSettings: async () => {},
     getNotices: async () => [],
   }

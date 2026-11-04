@@ -6,26 +6,26 @@
 
 | 대상 | 실행 명령 | 결과 |
 | --- | --- | --- |
-| FastAPI/SQLite | `cd owner-app/server && .venv/bin/python -m pytest -q` | 232 passed, coverage 85.73%, 매장 격리·대상 답변·보호 미디어 포함 |
-| React 점주 앱/시뮬레이터 | `cd owner-app && npm test -- --run && npm run build` | 314 passed, 12 files, production build 성공 |
-| Android JVM/lint/APK | `cd kiosk-android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon` | 4 JVM 테스트, lint, APK 빌드 성공 |
+| FastAPI/SQLite | `cd owner-app/server && .venv/bin/python -m pytest -q` | 233 passed, coverage 85.99%, 매장 격리·키오스크 음성 설정·대상 답변·보호 미디어 포함 |
+| React 점주 앱/시뮬레이터 | `cd owner-app && npm test -- --run && npm run build` | 315 passed, 12 files, production build 성공 |
+| Android JVM/lint/APK | `cd kiosk-android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon` | 5 JVM 테스트(음성 선택 포함), lint, APK 빌드 성공 |
 | 로컬 서비스 | `./scripts/start-demo.sh && ./scripts/check-demo.sh` | API·점주 앱·시뮬레이터·OpenCV·ffmpeg·DB·APK 확인 |
 | 실제 HTTP 통합 | `./scripts/check-demo.sh --full` | 문의/중복/답변/대상 pull/ACK, 생성 MP4, ROI 전환, 실제 ffmpeg 클립, 보호 업로드·다운로드, 카메라 끊김·복구 성공 |
 | 안전 초기화 | `./scripts/reset-demo.sh` 및 자동 테스트 | `.demo` 밖 거부, 계정 보존, 이벤트·미디어만 제거 |
 | LAN·모바일 브라우저 | `http://172.16.38.35:8000`을 390×844 viewport로 확인 | 점주 앱·시뮬레이터 로그인 화면 정상, 브라우저 runtime/log 오류 0건 |
 | 촬영 안정성 | start → 중복 start → check → stop 실제 실행 | PID 검증, `caffeinate` 절전 방지, 정상 종료와 PID 정리 성공 |
 
-Supertonic 모델 19개 파일은 기존 GitHub 릴리스 APK의 공개 SHA-256과 `MODEL_SOURCE.json` 파일별 해시로 확인했고, 모델이 포함된 debug APK는 약 423MB였습니다.
+Supertonic 모델 19개 파일은 기존 GitHub 릴리스 APK의 공개 SHA-256과 `MODEL_SOURCE.json` 파일별 해시로 확인했고, 모델이 포함된 debug APK는 약 423MB였습니다. 점주 앱에서 F1~F5·M1~M5를 선택하고 서버를 거쳐 키오스크에 동기화하는 경로는 자동 테스트와 SM-X900 실기기에서 M4 값 반영까지 확인했습니다.
 
-## 구현 완료, 실기기 검증 필요
+## 실기기 검증 결과와 남은 항목
 
-- Android 태블릿 설치·실행·터치·가로 전체 화면
-- 기기 내 ONNX 초기 모델 복사, 실제 한국어 추론 시간·메모리·발음
+- Samsung Galaxy Tab S8 Ultra Wi-Fi(SM-X900, Android 16): 설치·실행·터치·가로 전체 화면·화면 전환 성공
+- Supertonic 3 모델 초기화·한국어 생성·태블릿 스피커 출력 성공
+- 점주 앱 M4 저장 → 서버 → 키오스크 설정 동기화 성공
+- F1~F5·M1~M5 전체 음색의 개별 청취 평가는 미검증
 - 실제 Wi-Fi 단절/복구와 화면 잠금·앱 복귀
 - 실제 스마트폰 Safari/Chrome에서 영상 codec·알림 권한·모바일 레이아웃 육안 확인
 - 실제 매장 CCTV 영상에서 HOG 사람 탐지율과 ROI 보정
-
-빌드 시 `adb devices -l`에 연결된 기기가 없어 설치/실행을 성공으로 보고하지 않았습니다.
 
 QuickTime Player는 설치되어 있지만 비대화형 `screencapture` 테스트는 녹화 파일을 만들지 못했습니다. 화면 기록 권한과 마이크는 사용자가 QuickTime의 `새로운 화면 기록`에서 10초 테스트로 확인해야 합니다.
 

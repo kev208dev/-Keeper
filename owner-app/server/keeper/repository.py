@@ -365,7 +365,7 @@ def save_notification_settings(conn: sqlite3.Connection, store_id: str, settings
 def get_dashboard(conn: sqlite3.Connection, store_id: str, since: datetime, now: datetime) -> dict:
     """since 이후 항목, 아직 처리하지 않은 항목, 최근 활동에 쓸 최신 알림을 돌려준다."""
     since_ts = since.timestamp()
-    store = conn.execute("SELECT name FROM stores WHERE id = ?", (store_id,)).fetchone()
+    store = conn.execute("SELECT name, voice FROM stores WHERE id = ?", (store_id,)).fetchone()
     cameras = conn.execute(
         "SELECT id, name, location, status, media_id FROM cameras WHERE store_id = ? ORDER BY name, id",
         (store_id,),
@@ -615,6 +615,15 @@ def get_media(conn: sqlite3.Connection, store_id: str, media_id: str) -> dict | 
 
 def rename_store(conn: sqlite3.Connection, store_id: str, name: str) -> None:
     conn.execute("UPDATE stores SET name = ? WHERE id = ?", (name, store_id))
+
+
+def save_kiosk_voice(conn: sqlite3.Connection, store_id: str, voice: str) -> None:
+    conn.execute("UPDATE stores SET voice = ? WHERE id = ?", (voice, store_id))
+
+
+def get_kiosk_voice(conn: sqlite3.Connection, store_id: str) -> str:
+    row = conn.execute("SELECT voice FROM stores WHERE id = ?", (store_id,)).fetchone()
+    return row["voice"]
 
 
 def add_notice(conn: sqlite3.Connection, title: str, body: str, now: datetime) -> None:

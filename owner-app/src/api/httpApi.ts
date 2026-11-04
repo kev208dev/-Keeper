@@ -95,6 +95,9 @@ export function createHttpApi(baseUrl: string, token: string): KeeperApi & { log
     renameStore: async (name) => {
       await send('/api/store', 'PATCH', { name })
     },
+    updateKioskVoice: async (voice) => {
+      await send('/api/store/voice', 'PUT', { voice })
+    },
     updateNotificationSettings: async (settings) => {
       await send('/api/notification-settings', 'PUT', settings)
     },

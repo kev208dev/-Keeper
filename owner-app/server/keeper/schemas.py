@@ -9,6 +9,7 @@ NonEmpty = Annotated[str, StringConstraints(min_length=1)]
 Duration = Annotated[str, StringConstraints(pattern=r"^\d{2}:\d{2}$")]
 CameraStatus = Literal["connected", "disconnected"]
 InquiryStatus = Literal["forwarded", "ai_resolved"]
+KioskVoice = Literal["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]
 
 
 class Event(BaseModel):
@@ -118,6 +119,12 @@ class StoreUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: StoreName
+
+
+class KioskVoiceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    voice: KioskVoice
 
 
 class NotificationSettings(BaseModel):

@@ -443,7 +443,9 @@ public final class MainActivity extends Activity {
         () -> {
           try {
             retryAcknowledgements();
-            List<ReplyMessage> replies = client().pullReplies();
+            KeeperApiClient client = client();
+            syncVoice(client);
+            List<ReplyMessage> replies = client.pullReplies();
             ui(() -> updateConnection("서버 연결됨 · 답변 확인 중"));
             for (ReplyMessage reply : replies) handleReply(reply);
           } catch (IOException error) {
@@ -469,6 +471,18 @@ public final class MainActivity extends Activity {
       pending = session.pendingAcknowledgements();
     }
     for (String replyId : pending) acknowledgeNow(replyId);
+  }
+
+  private void syncVoice(KeeperApiClient client) {
+    try {
+      String current = preferences.voice();
+      String selected = KioskVoice.select(current, client.pullVoice());
+      if (!selected.equals(current)) {
+        preferences.saveVoice(selected, preferences.speed(), preferences.volume());
+      }
+    } catch (IOException ignored) {
+      // 이전 서버와 연결돼도 문의·답변 동기화는 계속한다.
+    }
   }
 
   private void acknowledge(String replyId) {

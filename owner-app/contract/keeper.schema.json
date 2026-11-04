@@ -16,9 +16,10 @@
 
     "Store": {
       "type": "object",
-      "required": ["name"],
+      "required": ["name", "voice"],
       "properties": {
-        "name": { "type": "string" }
+        "name": { "type": "string" },
+        "voice": { "enum": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"] }
       },
       "additionalProperties": false
     },

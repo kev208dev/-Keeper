@@ -3,7 +3,7 @@ import { ApiError } from '../api/httpApi'
 import type { Dashboard, KeeperApi } from '../api/types'
 import { confirmAlert, markInquiryRead } from '../domain/rules'
 import { kstDayStart } from '../domain/time'
-import type { NotificationSettings, Resolution } from '../domain/types'
+import type { KioskVoice, NotificationSettings, Resolution } from '../domain/types'
 
 type Options = {
   pollMs: number
@@ -96,6 +96,11 @@ export function useDashboard(api: KeeperApi, now: Date, { pollMs, onUnauthorized
       change(
         (current) => ({ ...current, store: { ...current.store, name } }),
         () => api.renameStore(name),
+      ),
+    updateKioskVoice: (voice: KioskVoice) =>
+      change(
+        (current) => ({ ...current, store: { ...current.store, voice } }),
+        () => api.updateKioskVoice(voice),
       ),
     updateNotificationSettings: (notificationSettings: NotificationSettings) =>
       change(

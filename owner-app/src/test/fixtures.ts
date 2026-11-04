@@ -17,7 +17,7 @@ import type {
 // 예시 데이터가 기준으로 삼는 현재 시각
 export const demoNow = new Date('2026-10-23T15:00:00+09:00')
 
-export const store: Store = { name: '우리동네 아이스크림점' }
+export const store: Store = { name: '우리동네 아이스크림점', voice: 'F1' }
 
 export const onlineIntegration: Integration = {
   status: 'online',
@@ -209,6 +209,9 @@ export function createFixtureApi(overrides: Partial<Dashboard> = {}): KeeperApi 
     },
     renameStore: async (name) => {
       current = { ...current, store: { ...current.store, name } }
+    },
+    updateKioskVoice: async (voice) => {
+      current = { ...current, store: { ...current.store, voice } }
     },
     updateNotificationSettings: async (settings) => {
       current = { ...current, notificationSettings: settings }
