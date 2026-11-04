@@ -1,7 +1,10 @@
 package io.keeper.kiosk;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -19,6 +22,9 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import io.keeper.tts.KeeperTtsEngine;
 import java.io.File;
 import java.io.IOException;
@@ -35,6 +41,7 @@ public final class MainActivity extends Activity {
   private static final int GREEN = Color.rgb(31, 111, 79);
   private static final int PALE = Color.rgb(244, 247, 242);
   private static final long POLL_MS = 5_000;
+  private static final int MICROPHONE_PERMISSION_REQUEST = 901;
 
   private final ExecutorService network = Executors.newSingleThreadExecutor();
   private final Handler main = new Handler(Looper.getMainLooper());
@@ -46,6 +53,9 @@ public final class MainActivity extends Activity {
   private String ttsState = "오프라인 음성 모델 준비 중";
   private TextView connectionView;
   private TextView waitingView;
+  private SpeechRecognizer speechRecognizer;
+  private EditText speechQuestion;
+  private TextView speechState;
   private final Runnable poll = this::pollReplies;
 
   @Override
@@ -73,6 +83,7 @@ public final class MainActivity extends Activity {
     destroyed = true;
     main.removeCallbacksAndMessages(null);
     tts.stop();
+    if (speechRecognizer != null) speechRecognizer.destroy();
     network.shutdownNow();
     super.onDestroy();
   }
@@ -120,9 +131,13 @@ public final class MainActivity extends Activity {
     box.addView(text("무엇을 도와드릴까요?", 24));
     gap(box, 28);
 
-    Button inquiry = primaryButton("점주에게 도움 요청");
+    Button assistant = primaryButton("AI에게 질문");
+    assistant.setOnClickListener(view -> showAssistant());
+    box.addView(assistant, wide(74));
+    gap(box, 14);
+    Button inquiry = secondaryButton("점주에게 도움 요청");
     inquiry.setOnClickListener(view -> showInquiry());
-    box.addView(inquiry, wide(74));
+    box.addView(inquiry, wide(64));
     gap(box, 14);
     Button voice = secondaryButton("음성 안내 듣기");
     voice.setOnClickListener(view -> showVoiceGuide());
@@ -145,6 +160,175 @@ public final class MainActivity extends Activity {
     settings.setOnClickListener(view -> showSettings());
     box.addView(settings, wide(56));
     setPage(box);
+  }
+
+  private void showAssistant() {
+    LinearLayout box = page();
+    addHeader(box, "AI 매장 안내", this::showHome);
+    box.addView(text("궁금한 내용을 말하거나 입력해 주세요", 24));
+    gap(box, 18);
+    EditText question = new EditText(this);
+    question.setTextSize(20);
+    question.setTextColor(INK);
+    question.setHint("예: 영업시간이 어떻게 되나요?");
+    question.setGravity(Gravity.TOP);
+    question.setMinLines(3);
+    question.setMaxLines(5);
+    question.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+    box.addView(question, wide(130));
+    gap(box, 14);
+    TextView state = text("매장에 저장된 안내에서 답을 찾습니다.", 16);
+    state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    box.addView(state);
+    gap(box, 14);
+    Button voice = secondaryButton("음성으로 질문");
+    voice.setOnClickListener(view -> requestSpeech(question, state));
+    box.addView(voice, wide(60));
+    gap(box, 12);
+    Button ask = primaryButton("질문 보내기");
+    ask.setOnClickListener(view -> submitAssistantQuestion(question, state));
+    box.addView(ask, wide(68));
+    speechQuestion = question;
+    speechState = state;
+    setPage(box);
+  }
+
+  private void submitAssistantQuestion(EditText question, TextView state) {
+    String value = question.getText().toString().trim();
+    if (value.isEmpty()) {
+      question.setError("질문을 입력해 주세요.");
+      return;
+    }
+    if (value.length() > 500) {
+      question.setError("질문은 500자 이내로 입력해 주세요.");
+      return;
+    }
+    state.setText("답변을 찾고 있어요.");
+    network.execute(
+        () -> {
+          try {
+            AssistantReply reply = client().askAssistant(value);
+            ui(
+                () -> {
+                  if (reply.isAnswered()) showAssistantAnswer(value, reply);
+                  else forwardAssistantQuestion(value);
+                });
+          } catch (IOException error) {
+            ui(() -> state.setText("답변을 가져오지 못했어요. 글로 다시 시도하거나 점주에게 문의해 주세요.\n" + error.getMessage()));
+          }
+        });
+  }
+
+  private void forwardAssistantQuestion(String question) {
+    PendingInquiry inquiry;
+    synchronized (session) {
+      inquiry =
+          session.beginOrResume(
+              "AI 답변이 필요한 문의", question, OffsetDateTime.now().toString());
+    }
+    showWaiting(inquiry, "AI가 확실히 답할 수 없어 점주에게 전달하고 있어요.");
+    sendInquiry(inquiry);
+  }
+
+  private void showAssistantAnswer(String question, AssistantReply reply) {
+    LinearLayout box = page();
+    addHeader(box, "AI 답변", this::showHome);
+    box.addView(text("질문", 15));
+    gap(box, 6);
+    box.addView(text(question, 19));
+    gap(box, 20);
+    TextView answer = text(reply.answer, 27);
+    answer.setPadding(dp(24), dp(24), dp(24), dp(24));
+    answer.setBackgroundColor(Color.WHITE);
+    answer.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
+    box.addView(answer, wide(-2));
+    gap(box, 16);
+    TextView state = text(ttsState, 15);
+    box.addView(state);
+    gap(box, 12);
+    Button replay = primaryButton("다시 듣기");
+    replay.setEnabled(ttsReady);
+    replay.setOnClickListener(view -> tts.replay(preferences.volume(), ttsListener(state)));
+    box.addView(replay, wide(64));
+    gap(box, 12);
+    Button stop = secondaryButton("음성 중지");
+    stop.setOnClickListener(
+        view -> {
+          tts.stop();
+          state.setText("음성 재생을 중지했습니다.");
+        });
+    box.addView(stop, wide(58));
+    gap(box, 12);
+    Button another = secondaryButton("다른 질문하기");
+    another.setOnClickListener(view -> showAssistant());
+    box.addView(another, wide(58));
+    setPage(box);
+    speak(reply.answer, state);
+  }
+
+  private void requestSpeech(EditText question, TextView state) {
+    speechQuestion = question;
+    speechState = state;
+    if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+      state.setText("이 기기에서는 음성 인식을 사용할 수 없습니다. 글로 입력해 주세요.");
+      return;
+    }
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+      state.setText("음성 질문을 사용하려면 마이크 권한을 허용해 주세요.");
+      requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION_REQUEST);
+      return;
+    }
+    beginSpeechRecognition();
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    if (requestCode != MICROPHONE_PERMISSION_REQUEST || speechState == null) return;
+    if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+      beginSpeechRecognition();
+    } else {
+      speechState.setText("마이크 권한이 없어 음성 질문을 사용할 수 없습니다. 글로 입력해 주세요.");
+    }
+  }
+
+  private void beginSpeechRecognition() {
+    if (speechQuestion == null || speechState == null) return;
+    if (speechRecognizer == null) {
+      speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+      speechRecognizer.setRecognitionListener(speechListener());
+    }
+    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+    speechState.setText("듣고 있어요. 질문을 말씀해 주세요.");
+    speechRecognizer.startListening(intent);
+  }
+
+  private RecognitionListener speechListener() {
+    return new RecognitionListener() {
+      @Override public void onReadyForSpeech(Bundle params) { if (speechState != null) speechState.setText("말씀해 주세요."); }
+      @Override public void onBeginningOfSpeech() { if (speechState != null) speechState.setText("질문을 듣고 있어요."); }
+      @Override public void onRmsChanged(float rmsdB) {}
+      @Override public void onBufferReceived(byte[] buffer) {}
+      @Override public void onEndOfSpeech() { if (speechState != null) speechState.setText("질문을 확인하고 있어요."); }
+      @Override public void onError(int error) { if (speechState != null) speechState.setText("음성을 인식하지 못했어요. 다시 말하거나 글로 입력해 주세요."); }
+      @Override public void onPartialResults(Bundle partialResults) {}
+      @Override public void onEvent(int eventType, Bundle params) {}
+
+      @Override
+      public void onResults(Bundle results) {
+        if (speechQuestion == null || speechState == null) return;
+        List<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (matches == null || matches.isEmpty() || matches.get(0).trim().isEmpty()) {
+          speechState.setText("음성을 인식하지 못했어요. 글로 입력해 주세요.");
+          return;
+        }
+        speechQuestion.setText(matches.get(0));
+        submitAssistantQuestion(speechQuestion, speechState);
+      }
+    };
   }
 
   private void showInquiry() {

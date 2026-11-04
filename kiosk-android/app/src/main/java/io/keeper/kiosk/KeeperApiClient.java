@@ -67,6 +67,15 @@ public final class KeeperApiClient {
     return request("/ingest/settings", new JSONObject()).optString("voice", "");
   }
 
+  public AssistantReply askAssistant(String question) throws IOException {
+    try {
+      return AssistantReply.parse(
+          exchange("/ingest/assistant/answer", new JSONObject().put("question", question)));
+    } catch (JSONException error) {
+      throw new IOException("질문 데이터를 만들지 못했습니다.", error);
+    }
+  }
+
   public void acknowledgeReply(String replyId) throws IOException {
     String encoded = URLEncoder.encode(replyId, StandardCharsets.UTF_8.name()).replace("+", "%20");
     request("/ingest/replies/" + encoded + "/delivered", new JSONObject());
