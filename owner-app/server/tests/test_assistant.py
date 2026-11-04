@@ -42,6 +42,13 @@ def test_unknown_question_needs_owner_without_provider():
     assert result.answer is None
 
 
+@pytest.mark.parametrize("question", ["봉투는 얼마예요?", "???", "🙂"])
+def test_unrelated_or_empty_normalized_question_does_not_match_faq(question):
+    result = answer_question(CONFIG, question, None)
+
+    assert result.status == "needs_owner"
+
+
 class CapturingProvider:
     def __init__(self, answer="저장된 안내에 따르면 카드 결제가 가능합니다."):
         self.response_text = answer
@@ -79,6 +86,25 @@ def test_provider_failure_needs_owner():
     assert answer_question(CONFIG, "모르는 질문", FailingProvider()).status == "needs_owner"
 
 
+def test_empty_knowledge_needs_owner_without_calling_provider():
+    provider = CapturingProvider("매일 24시간 운영합니다.")
+    empty = {
+        "intro": "",
+        "hours": "",
+        "location": "",
+        "paymentGuide": "",
+        "refundPolicy": "",
+        "accessGuide": "",
+        "contact": "",
+        "faqs": [],
+    }
+
+    result = answer_question(empty, "영업시간이 어떻게 돼요?", provider)
+
+    assert result.status == "needs_owner"
+    assert provider.calls == []
+
+
 class FakeResponse:
     def __init__(self, body):
         self.body = body
@@ -102,6 +128,7 @@ def test_openai_provider_posts_responses_request_and_extracts_nested_output():
         return FakeResponse(
             json.dumps(
                 {
+                    "status": "completed",
                     "output": [
                         {"type": "reasoning", "content": []},
                         {"type": "message", "content": [{"type": "output_text", "text": "안내 답변"}]},
@@ -122,6 +149,28 @@ def test_openai_provider_posts_responses_request_and_extracts_nested_output():
         "max_output_tokens": 300,
     }
     assert captured["timeout"] == 3
+
+
+def test_openai_provider_rejects_incomplete_output():
+    def open_response(_request, timeout):
+        return FakeResponse(
+            json.dumps(
+                {
+                    "status": "incomplete",
+                    "output": [
+                        {
+                            "type": "message",
+                            "content": [{"type": "output_text", "text": "환불은 가능합니다. 단,"}],
+                        }
+                    ],
+                }
+            ).encode()
+        )
+
+    provider = OpenAIResponsesProvider("secret", opener=open_response)
+
+    with pytest.raises(ValueError, match="not completed"):
+        provider.answer("instructions", "input")
 
 
 def test_endpoint_requires_device_key(client):

@@ -38,7 +38,7 @@ TOPICS = (
     ("contact", ("연락처", "전화번호", "전화", "연락")),
     ("intro", ("어떤 매장", "무슨 매장", "매장 소개", "가게 소개")),
 )
-STOP_WORDS = {"어디", "있나요", "있어요", "어떻게", "알려줘", "주세요", "무엇", "뭐예요"}
+STOP_WORDS = {"있나요", "있어요", "어떻게", "알려줘", "주세요", "무엇", "뭐예요"}
 PARTICLES = ("에서는", "에서", "으로", "에게", "한테", "이랑", "랑", "은", "는", "이", "가", "을", "를", "에", "도")
 
 
@@ -61,25 +61,53 @@ def _tokens(text: str) -> set[str]:
 
 def _knowledge_answer(config: dict, question: str) -> str | None:
     question_normalized = _normalized(question)
+    if not question_normalized:
+        return None
     question_tokens = _tokens(question)
-    best: tuple[int, str] | None = None
+    candidates: list[tuple[int, str]] = []
     for faq in config.get("faqs", []):
         faq_question = faq.get("question", "")
         faq_normalized = _normalized(faq_question)
         overlap = question_tokens & _tokens(faq_question)
-        score = len(overlap) * 10
-        if faq_normalized and (faq_normalized in question_normalized or question_normalized in faq_normalized):
-            score += 100
-        if score and (best is None or score > best[0]):
-            best = (score, faq.get("answer", ""))
-    if best and best[1]:
-        return best[1]
+        score = 0
+        if faq_normalized == question_normalized:
+            score = 1000
+        elif (
+            min(len(faq_normalized), len(question_normalized)) >= 4
+            and (
+                faq_normalized in question_normalized
+                or question_normalized in faq_normalized
+            )
+            and min(len(faq_normalized), len(question_normalized))
+            / max(len(faq_normalized), len(question_normalized))
+            >= 0.6
+        ):
+            score = 100
+        elif len(overlap) >= 2:
+            score = len(overlap) * 10
+        answer = faq.get("answer", "").strip()
+        if score and answer:
+            candidates.append((score, answer))
+    if candidates:
+        best_score = max(score for score, _ in candidates)
+        best_answers = {answer for score, answer in candidates if score == best_score}
+        if len(best_answers) == 1:
+            return best_answers.pop()
 
     for field, keywords in TOPICS:
         value = config.get(field, "").strip()
         if value and any(_normalized(keyword) in question_normalized for keyword in keywords):
             return value
     return None
+
+
+def _has_knowledge(config: dict) -> bool:
+    if any(str(config.get(field, "")).strip() for field, _ in TOPICS):
+        return True
+    return any(
+        str(faq.get("question", "")).strip() and str(faq.get("answer", "")).strip()
+        for faq in config.get("faqs", [])
+    )
 
 
 def _provider_input(config: dict, question: str) -> str:
@@ -91,6 +119,8 @@ def _provider_input(config: dict, question: str) -> str:
 
 
 def answer_question(config: dict, question: str, provider: AnswerProvider | None) -> AssistantResult:
+    if not _has_knowledge(config):
+        return AssistantResult("needs_owner")
     known = _knowledge_answer(config, question)
     if known:
         return AssistantResult("answered", known, "knowledge")
@@ -111,7 +141,7 @@ class OpenAIResponsesProvider:
         api_key: str,
         model: str = "gpt-6-luna",
         opener: Callable = urlopen,
-        timeout: float = 10,
+        timeout: float = 8,
     ):
         self.api_key = api_key
         self.model = model
@@ -135,6 +165,8 @@ class OpenAIResponsesProvider:
         )
         with self.opener(request, timeout=self.timeout) as response:
             body = json.loads(response.read())
+        if body.get("status") != "completed":
+            raise ValueError("Responses API response was not completed")
         texts = [
             content.get("text", "")
             for item in body.get("output", [])

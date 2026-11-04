@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
 
   private final ExecutorService network = Executors.newSingleThreadExecutor();
   private final Handler main = new Handler(Looper.getMainLooper());
+  private final AssistantRequestGuard assistantRequests = new AssistantRequestGuard();
   private KioskPreferences preferences;
   private KioskSession session;
   private KeeperTtsEngine tts;
@@ -56,6 +57,8 @@ public final class MainActivity extends Activity {
   private SpeechRecognizer speechRecognizer;
   private EditText speechQuestion;
   private TextView speechState;
+  private Button speechSubmit;
+  private long speechPage;
   private final Runnable poll = this::pollReplies;
 
   @Override
@@ -186,14 +189,15 @@ public final class MainActivity extends Activity {
     box.addView(voice, wide(60));
     gap(box, 12);
     Button ask = primaryButton("질문 보내기");
-    ask.setOnClickListener(view -> submitAssistantQuestion(question, state));
+    ask.setOnClickListener(view -> submitAssistantQuestion(question, state, ask));
     box.addView(ask, wide(68));
     speechQuestion = question;
     speechState = state;
+    speechSubmit = ask;
     setPage(box);
   }
 
-  private void submitAssistantQuestion(EditText question, TextView state) {
+  private void submitAssistantQuestion(EditText question, TextView state, Button submit) {
     String value = question.getText().toString().trim();
     if (value.isEmpty()) {
       question.setError("질문을 입력해 주세요.");
@@ -203,6 +207,10 @@ public final class MainActivity extends Activity {
       question.setError("질문은 500자 이내로 입력해 주세요.");
       return;
     }
+    AssistantRequestGuard.Token request = assistantRequests.begin();
+    if (request == null) return;
+    question.setEnabled(false);
+    submit.setEnabled(false);
     state.setText("답변을 찾고 있어요.");
     network.execute(
         () -> {
@@ -210,11 +218,16 @@ public final class MainActivity extends Activity {
             AssistantReply reply = client().askAssistant(value);
             ui(
                 () -> {
+                  if (!assistantRequests.finish(request)) return;
                   if (reply.isAnswered()) showAssistantAnswer(value, reply);
                   else forwardAssistantQuestion(value);
                 });
           } catch (IOException error) {
-            ui(() -> state.setText("답변을 가져오지 못했어요. 글로 다시 시도하거나 점주에게 문의해 주세요.\n" + error.getMessage()));
+            ui(
+                () -> {
+                  if (!assistantRequests.finish(request)) return;
+                  forwardAssistantQuestion(value);
+                });
           }
         });
   }
@@ -248,7 +261,7 @@ public final class MainActivity extends Activity {
     gap(box, 12);
     Button replay = primaryButton("다시 듣기");
     replay.setEnabled(ttsReady);
-    replay.setOnClickListener(view -> tts.replay(preferences.volume(), ttsListener(state)));
+    replay.setOnClickListener(view -> speak(reply.answer, state));
     box.addView(replay, wide(64));
     gap(box, 12);
     Button stop = secondaryButton("음성 중지");
@@ -269,6 +282,7 @@ public final class MainActivity extends Activity {
   private void requestSpeech(EditText question, TextView state) {
     speechQuestion = question;
     speechState = state;
+    speechPage = assistantRequests.currentPage();
     if (!SpeechRecognizer.isRecognitionAvailable(this)) {
       state.setText("이 기기에서는 음성 인식을 사용할 수 없습니다. 글로 입력해 주세요.");
       return;
@@ -319,14 +333,17 @@ public final class MainActivity extends Activity {
 
       @Override
       public void onResults(Bundle results) {
-        if (speechQuestion == null || speechState == null) return;
+        if (speechQuestion == null
+            || speechState == null
+            || speechSubmit == null
+            || !assistantRequests.isCurrentPage(speechPage)) return;
         List<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (matches == null || matches.isEmpty() || matches.get(0).trim().isEmpty()) {
           speechState.setText("음성을 인식하지 못했어요. 글로 입력해 주세요.");
           return;
         }
         speechQuestion.setText(matches.get(0));
-        submitAssistantQuestion(speechQuestion, speechState);
+        submitAssistantQuestion(speechQuestion, speechState, speechSubmit);
       }
     };
   }
@@ -721,6 +738,7 @@ public final class MainActivity extends Activity {
   }
 
   private void setPage(LinearLayout box) {
+    assistantRequests.openPage();
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
     scroll.setBackgroundColor(PALE);

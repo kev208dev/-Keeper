@@ -106,7 +106,7 @@ public final class KeeperApiClient {
     HttpURLConnection connection = (HttpURLConnection) new URL(baseUrl + path).openConnection();
     try {
       connection.setConnectTimeout(5_000);
-      connection.setReadTimeout(10_000);
+      connection.setReadTimeout(15_000);
       connection.setRequestMethod("POST");
       connection.setDoOutput(true);
       connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
