@@ -131,6 +131,29 @@ class KioskVoiceRequest(BaseModel):
     voice: KioskVoice
 
 
+AssistantText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+
+
+class StoreFaq(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class StoreAssistantConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intro: AssistantText
+    hours: AssistantText
+    location: AssistantText
+    paymentGuide: AssistantText
+    refundPolicy: AssistantText
+    accessGuide: AssistantText
+    contact: AssistantText
+    faqs: list[StoreFaq] = Field(max_length=20)
+
+
 class NotificationSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 

@@ -95,5 +95,11 @@ def test_dashboard_before_integration_matches_the_schema(schema, store):
     validator_for(schema, "Dashboard").validate(dashboard)
 
 
+def test_assistant_configuration_matches_the_schema(schema, store):
+    assistant = store.dashboard(store.login())["store"]["assistant"]
+
+    validator_for(schema, "StoreAssistantConfig").validate(assistant)
+
+
 def test_clip_helper_is_a_valid_event(schema):
     validator_for(schema, "IngestEvent").validate(clip_ready())

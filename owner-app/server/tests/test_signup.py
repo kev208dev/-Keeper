@@ -31,7 +31,20 @@ def test_signup_creates_a_store_and_logs_the_owner_in(client):
 
     assert response.status_code == 201
     dashboard = client.get("/api/dashboard", params=SINCE, headers=bearer(response.json()["token"])).json()
-    assert dashboard["store"] == {"name": "역삼 무인점", "voice": "F1"}
+    assert dashboard["store"] == {
+        "name": "역삼 무인점",
+        "voice": "F1",
+        "assistant": {
+            "intro": "",
+            "hours": "",
+            "location": "",
+            "paymentGuide": "",
+            "refundPolicy": "",
+            "accessGuide": "",
+            "contact": "",
+            "faqs": [],
+        },
+    }
 
 
 def test_new_store_starts_empty_and_waiting(client):

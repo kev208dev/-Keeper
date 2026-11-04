@@ -270,6 +270,67 @@ class TestKioskVoice:
         assert device.json() == {"voice": "M5"}
 
 
+class TestStoreAssistantConfig:
+    EMPTY = {
+        "intro": "",
+        "hours": "",
+        "location": "",
+        "paymentGuide": "",
+        "refundPolicy": "",
+        "accessGuide": "",
+        "contact": "",
+        "faqs": [],
+    }
+    CONFIG = EMPTY | {
+        "intro": "24시간 운영하는 무인 편의점입니다.",
+        "hours": "매일 24시간",
+        "location": "서울시 중구 테스트로 1",
+        "paymentGuide": "키오스크에서 카드와 간편결제를 사용할 수 있습니다.",
+        "refundPolicy": "결제 후 7일 안에 점주에게 문의해 주세요.",
+        "accessGuide": "입구 QR 리더에 출입 코드를 보여주세요.",
+        "contact": "02-1234-5678",
+        "faqs": [{"question": "봉투는 어디 있나요?", "answer": "키오스크 오른쪽에 있습니다."}],
+    }
+
+    def save(self, store, config=None):
+        return store.client.put(
+            "/api/store/assistant",
+            json=config or self.CONFIG,
+            headers=store.login(),
+        )
+
+    def test_dashboard_has_empty_defaults(self, store):
+        assert store.dashboard(store.login())["store"]["assistant"] == self.EMPTY
+
+    def test_owner_can_save_and_reload_configuration(self, store):
+        assert self.save(store).status_code == 204
+
+        assert store.dashboard(store.login())["store"]["assistant"] == self.CONFIG
+
+    def test_configuration_is_isolated_by_store(self, make_store):
+        owner, other = make_store("owner"), make_store("other")
+
+        assert self.save(owner).status_code == 204
+
+        assert owner.dashboard(owner.login())["store"]["assistant"] == self.CONFIG
+        assert other.dashboard(other.login())["store"]["assistant"] == self.EMPTY
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            CONFIG | {"intro": "가" * 1001},
+            CONFIG | {"faqs": [{"question": str(index), "answer": "답"} for index in range(21)]},
+            CONFIG | {"extra": "not allowed"},
+            CONFIG | {"faqs": [{"question": "", "answer": "답"}]},
+        ],
+    )
+    def test_invalid_configuration_is_rejected(self, store, config):
+        assert self.save(store, config).status_code == 422
+
+    def test_requires_login(self, store):
+        assert store.client.put("/api/store/assistant", json=self.CONFIG).status_code == 401
+
+
 class TestNotificationSettings:
     SETTINGS = {"push": True, "alert": False, "door": True, "inquiry": False, "camera": True, "sound": False}
 

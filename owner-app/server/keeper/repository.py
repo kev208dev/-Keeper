@@ -366,6 +366,37 @@ def save_notification_settings(conn: sqlite3.Connection, store_id: str, settings
     )
 
 
+DEFAULT_ASSISTANT_CONFIG = {
+    "intro": "",
+    "hours": "",
+    "location": "",
+    "paymentGuide": "",
+    "refundPolicy": "",
+    "accessGuide": "",
+    "contact": "",
+    "faqs": [],
+}
+
+
+def get_assistant_config(conn: sqlite3.Connection, store_id: str) -> dict:
+    row = conn.execute(
+        "SELECT config FROM store_assistant_configs WHERE store_id = ?", (store_id,)
+    ).fetchone()
+    if row is None:
+        return DEFAULT_ASSISTANT_CONFIG.copy()
+    return DEFAULT_ASSISTANT_CONFIG | json.loads(row["config"])
+
+
+def save_assistant_config(conn: sqlite3.Connection, store_id: str, config: dict) -> None:
+    conn.execute(
+        """
+        INSERT INTO store_assistant_configs (store_id, config) VALUES (?, ?)
+        ON CONFLICT (store_id) DO UPDATE SET config = excluded.config
+        """,
+        (store_id, json.dumps(config, ensure_ascii=False)),
+    )
+
+
 def get_dashboard(conn: sqlite3.Connection, store_id: str, since: datetime, now: datetime) -> dict:
     """since 이후 항목, 아직 처리하지 않은 항목, 최근 활동에 쓸 최신 알림을 돌려준다."""
     since_ts = since.timestamp()
@@ -400,7 +431,7 @@ def get_dashboard(conn: sqlite3.Connection, store_id: str, since: datetime, now:
     ).fetchall()
     replies = _replies_by_inquiry(conn, store_id)
     return {
-        "store": dict(store),
+        "store": dict(store) | {"assistant": get_assistant_config(conn, store_id)},
         "integration": _integration_view(conn, store_id, now),
         "cameras": [
             _with_media_id(

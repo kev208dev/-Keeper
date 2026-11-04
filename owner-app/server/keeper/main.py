@@ -22,6 +22,7 @@ from .schemas import (
     NotificationSettings,
     ReplyRequest,
     SignupRequest,
+    StoreAssistantConfig,
     StoreUpdateRequest,
 )
 
@@ -345,6 +346,14 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         repository.save_kiosk_voice(conn, store_id, body.voice)
+
+    @app.put("/api/store/assistant", status_code=status.HTTP_204_NO_CONTENT)
+    def update_store_assistant(
+        body: StoreAssistantConfig,
+        store_id: str = Depends(owner_store),
+        conn: sqlite3.Connection = Depends(get_conn),
+    ):
+        repository.save_assistant_config(conn, store_id, body.model_dump())
 
     @app.put("/api/notification-settings", status_code=status.HTTP_204_NO_CONTENT)
     def update_notification_settings(

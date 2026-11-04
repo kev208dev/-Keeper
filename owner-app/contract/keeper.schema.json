@@ -14,12 +14,37 @@
     "CameraStatus": { "enum": ["connected", "disconnected"] },
     "InquiryStatus": { "enum": ["forwarded", "ai_resolved"] },
 
+    "StoreFaq": {
+      "type": "object",
+      "required": ["question", "answer"],
+      "properties": {
+        "question": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      },
+      "additionalProperties": false
+    },
+    "StoreAssistantConfig": {
+      "type": "object",
+      "required": ["intro", "hours", "location", "paymentGuide", "refundPolicy", "accessGuide", "contact", "faqs"],
+      "properties": {
+        "intro": { "type": "string", "maxLength": 1000 },
+        "hours": { "type": "string", "maxLength": 1000 },
+        "location": { "type": "string", "maxLength": 1000 },
+        "paymentGuide": { "type": "string", "maxLength": 1000 },
+        "refundPolicy": { "type": "string", "maxLength": 1000 },
+        "accessGuide": { "type": "string", "maxLength": 1000 },
+        "contact": { "type": "string", "maxLength": 1000 },
+        "faqs": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/StoreFaq" } }
+      },
+      "additionalProperties": false
+    },
     "Store": {
       "type": "object",
-      "required": ["name", "voice"],
+      "required": ["name", "voice", "assistant"],
       "properties": {
         "name": { "type": "string" },
-        "voice": { "enum": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"] }
+        "voice": { "enum": ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"] },
+        "assistant": { "$ref": "#/$defs/StoreAssistantConfig" }
       },
       "additionalProperties": false
     },

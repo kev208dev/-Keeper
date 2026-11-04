@@ -147,8 +147,15 @@ ALTER TABLE stores ADD COLUMN voice TEXT NOT NULL DEFAULT 'F1'
   CHECK (voice IN ('F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'));
 """
 
+STORE_ASSISTANT = """
+CREATE TABLE IF NOT EXISTS store_assistant_configs (
+  store_id TEXT PRIMARY KEY REFERENCES stores(id),
+  config TEXT NOT NULL
+);
+"""
+
 # DB 구조를 바꿀 때는 기존 항목을 고치지 않고 맨 뒤에 추가한다
-MIGRATIONS = [SCHEMA, AUTH_ATTEMPTS, OWNER_FEATURES, KIOSK_MEDIA, KIOSK_VOICE]
+MIGRATIONS = [SCHEMA, AUTH_ATTEMPTS, OWNER_FEATURES, KIOSK_MEDIA, KIOSK_VOICE, STORE_ASSISTANT]
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
