@@ -36,7 +36,7 @@ cd kiosk-android
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
-생성물은 `kiosk-android/app/build/outputs/apk/debug/app-debug.apk`입니다. 확인된 빌드는 모델 포함 약 423MB였고 SHA-256은 `7c9956e8890afe0195b884cb2b683948711bbd6dae866f029fa637763a880e5a`입니다.
+생성물은 `kiosk-android/app/build/outputs/apk/debug/app-debug.apk`입니다. 확인된 빌드는 모델 포함 약 423MB였고 SHA-256은 `335b160ee128ea078374ca5db426403eb068b4b3a7a36e78156cc91fdc215fbd`입니다.
 
 ## 설치와 연결
 

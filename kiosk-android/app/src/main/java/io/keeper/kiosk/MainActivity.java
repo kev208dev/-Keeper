@@ -274,7 +274,10 @@ public final class MainActivity extends Activity {
   private void showVoiceGuide() {
     LinearLayout box = page();
     addHeader(box, "음성 안내", this::showHome);
-    TextView sentence = text("도움이 필요하면 점주에게 도움 요청 버튼을 눌러 주세요.", 25);
+    TextView sentence =
+        text(
+            "안녕하세요. 키퍼 무인매장 안내 시스템입니다. 도움이 필요하시면 화면의 도움 요청 버튼을 눌러주세요.",
+            25);
     sentence.setPadding(dp(20), dp(20), dp(20), dp(20));
     sentence.setBackgroundColor(Color.WHITE);
     box.addView(sentence, wide(-2));
