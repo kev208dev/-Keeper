@@ -28,6 +28,10 @@ class MovementEvent(Event):
     source: Literal["manual", "analysis"] = "manual"
     confidence: float | None = Field(default=None, ge=0, le=1)
     reason: Annotated[str, StringConstraints(max_length=500)] | None = None
+    personId: Annotated[str, StringConstraints(max_length=100)] | None = None
+    dwellSeconds: float | None = Field(default=None, ge=0)
+    paymentStatus: Literal["paid", "unknown"] | None = None
+    paymentEventId: Id | None = None
 
 
 class DoorOpenEvent(Event):

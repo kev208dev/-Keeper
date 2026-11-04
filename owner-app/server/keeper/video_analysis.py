@@ -1,8 +1,10 @@
 """Local CCTV file analysis for the Keeper demo.
 
-The built-in detector only identifies people and ROI transitions. It deliberately does not
-infer theft or payment state. OpenCV is Apache-2.0 licensed; ffmpeg remains a separately
-installed system dependency whose codec licensing depends on the local build.
+The built-in detector identifies people and ROI transitions. A person is marked paid only
+when an explicit kiosk payment notification arrives while exactly one tracked person is in
+the configured kiosk ROI; the analyzer never infers payment from the image. OpenCV is
+Apache-2.0 licensed; ffmpeg remains a separately installed system dependency whose codec
+licensing depends on the local build.
 """
 
 from __future__ import annotations
@@ -48,6 +50,22 @@ class Transition:
 
 
 @dataclass(frozen=True)
+class PaymentNotification:
+    event_id: str
+    at_seconds: float
+
+
+@dataclass(frozen=True)
+class PersonSummary:
+    track_id: int
+    first_seen_seconds: float
+    last_seen_seconds: float
+    dwell_seconds: float
+    payment_status: str
+    payment_event_id: str | None
+
+
+@dataclass(frozen=True)
 class VideoMetadata:
     duration_seconds: float
     width: int
@@ -61,6 +79,7 @@ class AnalysisReport:
     duration_seconds: float
     frames_processed: int
     transitions: tuple[Transition, ...]
+    people: tuple[PersonSummary, ...] = ()
 
 
 class ObjectDetector(Protocol):
@@ -71,49 +90,173 @@ class ObjectDetector(Protocol):
 class _Track:
     detection: Detection
     missing: int = 0
+    velocity: tuple[float, float] = (0.0, 0.0)
 
     @property
     def centroid(self) -> tuple[int, int]:
         x, y, width, height, _ = self.detection
         return x + width // 2, y + height // 2
 
+    @property
+    def predicted_centroid(self) -> tuple[float, float]:
+        steps = self.missing + 1
+        return (
+            self.centroid[0] + self.velocity[0] * steps,
+            self.centroid[1] + self.velocity[1] * steps,
+        )
+
+
+def _box_iou(left: Detection, right: Detection) -> float:
+    lx, ly, lw, lh, _ = left
+    rx, ry, rw, rh, _ = right
+    overlap_width = max(0, min(lx + lw, rx + rw) - max(lx, rx))
+    overlap_height = max(0, min(ly + lh, ry + rh) - max(ly, ry))
+    overlap = overlap_width * overlap_height
+    union = lw * lh + rw * rh - overlap
+    return overlap / union if union else 0.0
+
+
+def _intersection_over_smaller(left: Detection, right: Detection) -> float:
+    lx, ly, lw, lh, _ = left
+    rx, ry, rw, rh, _ = right
+    overlap_width = max(0, min(lx + lw, rx + rw) - max(lx, rx))
+    overlap_height = max(0, min(ly + lh, ry + rh) - max(ly, ry))
+    smaller = min(lw * lh, rw * rh)
+    return overlap_width * overlap_height / smaller if smaller else 0.0
+
+
+def coalesce_person_detections(
+    detections: list[Detection], overlap_threshold: float = 0.15
+) -> list[Detection]:
+    """Merge overlapping HOG sub-boxes that describe the same person."""
+    kept: list[Detection] = []
+    for candidate in sorted(detections, key=lambda item: item[4], reverse=True):
+        match = next(
+            (
+                index
+                for index, existing in enumerate(kept)
+                if _intersection_over_smaller(candidate, existing) >= overlap_threshold
+            ),
+            None,
+        )
+        if match is None:
+            kept.append(candidate)
+            continue
+        existing = kept[match]
+        x = min(candidate[0], existing[0])
+        y = min(candidate[1], existing[1])
+        right = max(candidate[0] + candidate[2], existing[0] + existing[2])
+        bottom = max(candidate[1] + candidate[3], existing[1] + existing[3])
+        kept[match] = (x, y, right - x, bottom - y, max(candidate[4], existing[4]))
+    return kept
+
 
 class CentroidTracker:
-    def __init__(self, max_distance: float = 90, max_missing: int = 4) -> None:
+    def __init__(self, max_distance: float = 90, max_missing: int = 12) -> None:
         self.max_distance = max_distance
         self.max_missing = max_missing
         self._tracks: dict[int, _Track] = {}
         self._next_id = 1
 
     def update(self, detections: list[Detection]) -> dict[int, Detection]:
-        unmatched = set(range(len(detections)))
+        unmatched_tracks = set(self._tracks)
+        unmatched_detections = set(range(len(detections)))
         visible: dict[int, Detection] = {}
-        for track_id, track in list(self._tracks.items()):
-            best_index: int | None = None
-            best_distance = math.inf
-            for index in unmatched:
-                x, y, width, height, _ = detections[index]
-                centroid = (x + width // 2, y + height // 2)
-                distance = math.dist(track.centroid, centroid)
-                if distance < best_distance:
-                    best_index, best_distance = index, distance
-            if best_index is not None and best_distance <= self.max_distance:
-                track.detection = detections[best_index]
-                track.missing = 0
-                unmatched.remove(best_index)
-                visible[track_id] = track.detection
-            else:
-                track.missing += 1
-                if track.missing > self.max_missing:
-                    del self._tracks[track_id]
+        candidates: list[tuple[float, int, int]] = []
+        for track_id, track in self._tracks.items():
+            allowed_distance = self.max_distance * (1 + min(track.missing, 4) * 0.2)
+            for index, detection in enumerate(detections):
+                x, y, width, height, _ = detection
+                centroid = (x + width / 2, y + height / 2)
+                distance = math.dist(track.predicted_centroid, centroid)
+                iou = _box_iou(track.detection, detection)
+                if distance <= allowed_distance or iou >= 0.05:
+                    # Global candidate ordering avoids the track-iteration bias of a
+                    # per-track greedy match. IoU breaks close spatial ties.
+                    candidates.append((distance / allowed_distance - iou * 0.35, track_id, index))
 
-        for index in sorted(unmatched):
+        for _, track_id, index in sorted(candidates):
+            if track_id not in unmatched_tracks or index not in unmatched_detections:
+                continue
+            track = self._tracks[track_id]
+            old_x, old_y = track.centroid
+            x, y, width, height, _ = detections[index]
+            new_centroid = (x + width // 2, y + height // 2)
+            observed_velocity = (new_centroid[0] - old_x, new_centroid[1] - old_y)
+            track.velocity = (
+                track.velocity[0] * 0.35 + observed_velocity[0] * 0.65,
+                track.velocity[1] * 0.35 + observed_velocity[1] * 0.65,
+            )
+            track.detection = detections[index]
+            track.missing = 0
+            unmatched_tracks.remove(track_id)
+            unmatched_detections.remove(index)
+            visible[track_id] = track.detection
+
+        for track_id in list(unmatched_tracks):
+            track = self._tracks[track_id]
+            track.missing += 1
+            if track.missing > self.max_missing:
+                del self._tracks[track_id]
+
+        for index in sorted(unmatched_detections):
             track_id = self._next_id
             self._next_id += 1
             track = _Track(detections[index])
             self._tracks[track_id] = track
             visible[track_id] = track.detection
         return visible
+
+
+@dataclass
+class _PersonState:
+    first_seen_seconds: float
+    last_seen_seconds: float
+    payment_event_id: str | None = None
+
+
+def _format_duration(seconds: float) -> str:
+    whole = max(0, int(seconds))
+    return f"{whole // 60:02}:{whole % 60:02}"
+
+
+def _draw_person_overlays(
+    frame: np.ndarray,
+    visible: dict[int, Detection],
+    people: dict[int, _PersonState],
+    at_seconds: float,
+) -> None:
+    for track_id, detection in visible.items():
+        x, y, width, height, _ = detection
+        state = people[track_id]
+        paid = state.payment_event_id is not None
+        color = (64, 196, 64) if paid else (0, 190, 255)
+        label = (
+            f"Human {track_id} | Payment {'O' if paid else '?'} | "
+            f"Dwell {_format_duration(at_seconds - state.first_seen_seconds)}"
+        )
+        cv2.rectangle(frame, (x, y), (x + width, y + height), color, 3)
+        (text_width, text_height), baseline = cv2.getTextSize(
+            label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1
+        )
+        label_top = max(0, y - text_height - baseline - 8)
+        cv2.rectangle(
+            frame,
+            (x, label_top),
+            (min(frame.shape[1] - 1, x + text_width + 8), y),
+            color,
+            -1,
+        )
+        cv2.putText(
+            frame,
+            label,
+            (x + 4, max(text_height + 2, y - baseline - 4)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (20, 20, 20),
+            1,
+            cv2.LINE_AA,
+        )
 
 
 @dataclass
@@ -176,10 +319,11 @@ class HogPersonDetector:
             padding=(8, 8),
             scale=1.05,
         )
-        return [
+        detections = [
             (int(x), int(y), int(width), int(height), max(0.0, min(1.0, float(weight))))
             for (x, y, width, height), weight in zip(boxes, weights, strict=True)
         ]
+        return coalesce_person_detections(detections)
 
 
 def analyze_video(
@@ -188,6 +332,9 @@ def analyze_video(
     detector: ObjectDetector | None = None,
     sample_every: int = 5,
     stable_frames: int = 2,
+    annotated_output: str | Path | None = None,
+    payment_notifications: list[PaymentNotification] | None = None,
+    kiosk_zone: str | None = None,
 ) -> AnalysisReport:
     if sample_every < 1:
         raise ValueError("sample_every must be positive")
@@ -205,8 +352,33 @@ def analyze_video(
     tracker = CentroidTracker()
     transitions = RoiTransitionDetector(zones, stable_frames)
     found: list[Transition] = []
+    people: dict[int, _PersonState] = {}
+    notifications = sorted(payment_notifications or [], key=lambda item: item.at_seconds)
+    notification_index = 0
+    if notifications and not kiosk_zone:
+        capture.release()
+        raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
+    kiosk = next((zone for zone in zones if zone.name == kiosk_zone), None)
+    if kiosk_zone and kiosk is None:
+        capture.release()
+        raise ValueError(f"키오스크 ROI를 찾을 수 없습니다: {kiosk_zone}")
+
+    writer: cv2.VideoWriter | None = None
+    if annotated_output is not None:
+        target = Path(annotated_output)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        writer = cv2.VideoWriter(
+            str(target),
+            cv2.VideoWriter_fourcc(*"mp4v"),
+            fps,
+            (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))),
+        )
+        if not writer.isOpened():
+            capture.release()
+            raise RuntimeError(f"주석 영상을 만들 수 없습니다: {target}")
     processed = 0
     frame_index = 0
+    visible: dict[int, Detection] = {}
     try:
         while True:
             ok, frame = capture.read()
@@ -214,21 +386,67 @@ def analyze_video(
                 break
             if frame_index % sample_every == 0:
                 processed += 1
-                for track_id, detection in tracker.update(object_detector.detect(frame)).items():
+                at_seconds = frame_index / fps
+                detections = [
+                    detection
+                    for detection in object_detector.detect(frame)
+                    if any(
+                        zone.contains(
+                            (
+                                detection[0] + detection[2] // 2,
+                                detection[1] + detection[3] // 2,
+                            )
+                        )
+                        for zone in zones
+                    )
+                ]
+                visible = tracker.update(detections)
+                for track_id, detection in visible.items():
+                    state = people.setdefault(track_id, _PersonState(at_seconds, at_seconds))
+                    state.last_seen_seconds = at_seconds
                     x, y, width, height, confidence = detection
                     movement = transitions.observe(
                         track_id,
                         (x + width // 2, y + height // 2),
-                        frame_index / fps,
+                        at_seconds,
                         confidence,
                     )
                     if movement is not None:
                         found.append(movement)
+                while notification_index < len(notifications) and notifications[notification_index].at_seconds <= at_seconds:
+                    notification = notifications[notification_index]
+                    eligible = [
+                        track_id
+                        for track_id, detection in visible.items()
+                        if kiosk is not None
+                        and kiosk.contains(
+                            (detection[0] + detection[2] // 2, detection[1] + detection[3] // 2)
+                        )
+                    ]
+                    if len(eligible) == 1:
+                        people[eligible[0]].payment_event_id = notification.event_id
+                    notification_index += 1
+            if writer is not None:
+                _draw_person_overlays(frame, visible, people, frame_index / fps)
+                writer.write(frame)
             frame_index += 1
     finally:
         capture.release()
+        if writer is not None:
+            writer.release()
     duration = (total_frames or frame_index) / fps
-    return AnalysisReport(str(path), duration, processed, tuple(found))
+    summaries = tuple(
+        PersonSummary(
+            track_id,
+            state.first_seen_seconds,
+            state.last_seen_seconds,
+            max(0.0, state.last_seen_seconds - state.first_seen_seconds),
+            "paid" if state.payment_event_id else "unknown",
+            state.payment_event_id,
+        )
+        for track_id, state in sorted(people.items())
+    )
+    return AnalysisReport(str(path), duration, processed, tuple(found), summaries)
 
 
 def probe_video(path: str | Path) -> VideoMetadata:
@@ -318,8 +536,11 @@ def build_movement_event(
     to_zone: str,
     confidence: float,
     occurred_at: str,
+    person_id: int | None = None,
+    dwell_seconds: float | None = None,
+    payment_event_id: str | None = None,
 ) -> dict:
-    return {
+    event = {
         "eventId": event_id,
         "type": "alert.movement",
         "occurredAt": occurred_at,
@@ -331,6 +552,18 @@ def build_movement_event(
         "confidence": round(confidence, 4),
         "reason": "사람 추적 대상이 관심 구역 사이를 이동해 영상 확인이 필요합니다.",
     }
+    if person_id is not None:
+        event.update(
+            {
+                "personId": f"Human {person_id}",
+                "dwellSeconds": round(max(0.0, dwell_seconds or 0.0), 1),
+                "paymentStatus": "paid" if payment_event_id else "unknown",
+                "paymentEventId": payment_event_id,
+            }
+        )
+        if payment_event_id:
+            event["reason"] = "키오스크 앞의 단일 추적 대상과 결제 알림이 연결됐습니다."
+    return event
 
 
 class KeeperClient:
@@ -379,6 +612,20 @@ def load_zones(path: str | Path) -> list[VideoZone]:
     ]
 
 
+def load_payment_notifications(path: str | Path) -> list[PaymentNotification]:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    notifications = payload.get("notifications") if isinstance(payload, dict) else payload
+    if not isinstance(notifications, list):
+        raise ValueError("결제 알림 JSON에는 notifications 배열이 필요합니다.")
+    result = [
+        PaymentNotification(str(item["eventId"]), float(item["atSeconds"]))
+        for item in notifications
+    ]
+    if any(not item.event_id or item.at_seconds < 0 for item in result):
+        raise ValueError("결제 알림의 eventId와 atSeconds를 확인하세요.")
+    return result
+
+
 def run_pipeline(
     source: Path,
     zones: list[VideoZone],
@@ -387,6 +634,8 @@ def run_pipeline(
     camera_name: str,
     camera_location: str,
     sample_every: int,
+    payment_notifications: list[PaymentNotification] | None = None,
+    kiosk_zone: str | None = None,
 ) -> dict:
     now = datetime.now().astimezone().isoformat()
     client.send_event(
@@ -400,12 +649,22 @@ def run_pipeline(
             "status": "connected",
         }
     )
-    report = analyze_video(source, zones, sample_every=sample_every)
     sent: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="keeper-clips-") as folder:
+        annotated_source = Path(folder) / "annotated.mp4"
+        report = analyze_video(
+            source,
+            zones,
+            sample_every=sample_every,
+            annotated_output=annotated_source,
+            payment_notifications=payment_notifications,
+            kiosk_zone=kiosk_zone,
+        )
+        people = {person.track_id: person for person in report.people}
         for transition in report.transitions:
             alert_id = f"analysis-{uuid4().hex}"
             occurred_at = datetime.now().astimezone().isoformat()
+            person = people.get(transition.track_id)
             event = build_movement_event(
                 alert_id,
                 camera_id,
@@ -413,10 +672,13 @@ def run_pipeline(
                 transition.to_zone,
                 transition.confidence,
                 occurred_at,
+                person_id=transition.track_id,
+                dwell_seconds=person.dwell_seconds if person else 0,
+                payment_event_id=person.payment_event_id if person else None,
             )
             client.send_event(event)
             clip_path = extract_clip(
-                source, Path(folder) / f"{alert_id}.mp4", transition.at_seconds
+                annotated_source, Path(folder) / f"{alert_id}.mp4", transition.at_seconds
             )
             media = client.upload_clip(camera_id, clip_path)
             duration = probe_video(clip_path).duration_seconds
@@ -445,6 +707,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--camera-name", default="카메라 01")
     parser.add_argument("--camera-location", default="매장")
     parser.add_argument("--sample-every", type=int, default=5)
+    parser.add_argument(
+        "--payments",
+        type=Path,
+        help='결제 알림 JSON (예: {"notifications":[{"eventId":"pay-1","atSeconds":6.2}]})',
+    )
+    parser.add_argument("--kiosk-zone", help="결제 알림을 연결할 키오스크 앞 ROI 이름")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
     result = run_pipeline(
@@ -455,6 +723,8 @@ def main(argv: list[str] | None = None) -> int:
         args.camera_name,
         args.camera_location,
         args.sample_every,
+        load_payment_notifications(args.payments) if args.payments else None,
+        args.kiosk_zone,
     )
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.report:

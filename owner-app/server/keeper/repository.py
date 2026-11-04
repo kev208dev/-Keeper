@@ -228,6 +228,10 @@ def _apply_event(conn, store_id: str, event) -> None:
                 "source": event.source,
                 "confidence": event.confidence,
                 "reason": event.reason,
+                "personId": event.personId,
+                "dwellSeconds": event.dwellSeconds,
+                "paymentStatus": event.paymentStatus,
+                "paymentEventId": event.paymentEventId,
             }
             _insert_alert(conn, store_id, event, "movement", details)
         case DoorOpenEvent():

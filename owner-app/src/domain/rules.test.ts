@@ -519,6 +519,27 @@ describe('오늘의 클립', () => {
     expect(getAlertGuide(analysis)).toContain('결제 여부를 판정하지 않습니다')
   })
 
+  test('키오스크 결제 알림과 단일 인물이 연결되면 대상과 체류 시간을 보여준다', () => {
+    const paidAnalysis = {
+      ...makeMovementAlert(false),
+      source: 'analysis',
+      confidence: 0.82,
+      personId: 'Human 1',
+      dwellSeconds: 13.6,
+      paymentStatus: 'paid',
+      paymentEventId: 'pay-1',
+    } as Extract<AlertItem, { kind: 'movement' }>
+
+    expect(getAlertDescription(paidAnalysis, NOW)).toContain('Human 1 · 결제가 확인됐어요')
+    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: '추적 대상', value: 'Human 1' })
+    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: '매장 체류', value: '00:13' })
+    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({
+      label: '결제 상태',
+      value: '결제 확인 (키오스크 알림)',
+    })
+    expect(getAlertGuide(paidAnalysis)).toContain('키오스크 결제 알림')
+  })
+
   test('자정 전후 클립은 각각 자기 날짜에 들어간다', () => {
     const alerts = [makeAlert('before', '2026-10-22T23:59:00+09:00'), makeAlert('after', '2026-10-23T00:01:00+09:00')]
     const clips = [

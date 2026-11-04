@@ -20,6 +20,11 @@ const MIN_PASSWORD_LENGTH = 8
 const AI_SENDER = 'AI'
 const CUSTOMER_SENDER = '고객'
 
+function formatElapsedSeconds(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`
+}
+
 export const alertKindLabels: Record<AlertKind, string> = {
   movement: '상품 이동',
   duration: '문 개방',
@@ -195,6 +200,9 @@ export function getDoorStatus(alert: Extract<AlertItem, { kind: 'duration' }>, n
 export function getAlertDescription(alert: AlertItem, now: Date): string {
   switch (alert.kind) {
     case 'movement':
+      if (alert.source === 'analysis' && alert.paymentStatus === 'paid') {
+        return `${alert.from} → ${alert.to} · ${alert.personId ?? '추적 대상'} · 결제가 확인됐어요.`
+      }
       if (alert.source === 'analysis') return `${alert.from} → ${alert.to} · 영상 확인이 필요해요.`
       return `${alert.from} → ${alert.to} · ${alert.unpaid ? '결제 확인이 필요해요.' : '결제가 확인됐어요.'}`
     case 'duration': {
@@ -210,6 +218,9 @@ export function getAlertGuide(alert: AlertItem): string {
   switch (alert.kind) {
     case 'movement':
       if (alert.source === 'analysis') {
+        if (alert.paymentStatus === 'paid') {
+          return '키오스크 앞의 단일 추적 대상과 키오스크 결제 알림이 연결됐어요. 영상에서 대상과 체류 시간을 확인할 수 있습니다.'
+        }
         return '사람의 관심 구역 이동이 감지됐어요. 영상과 결제 기록을 직접 확인해 주세요. 이 분석은 결제 여부를 판정하지 않습니다.'
       }
       return alert.unpaid
@@ -234,7 +245,12 @@ export function getAlertFacts(alert: AlertItem, cameras: Camera[], now: Date): {
       if (alert.source === 'analysis') {
         facts.push({ label: '감지 출처', value: '영상 분석' })
         if (alert.confidence != null) facts.push({ label: '분석 신뢰도', value: `${Math.round(alert.confidence * 100)}%` })
-        facts.push({ label: '결제 상태', value: '결제 데이터 없음' })
+        if (alert.personId) facts.push({ label: '추적 대상', value: alert.personId })
+        if (alert.dwellSeconds != null) facts.push({ label: '매장 체류', value: formatElapsedSeconds(alert.dwellSeconds) })
+        facts.push({
+          label: '결제 상태',
+          value: alert.paymentStatus === 'paid' ? '결제 확인 (키오스크 알림)' : '결제 데이터 없음',
+        })
       } else {
         facts.push({ label: '결제 상태', value: alert.unpaid ? '미결제' : '결제 확인' })
       }

@@ -83,7 +83,13 @@
             "unpaid": { "type": "boolean" },
             "source": { "enum": ["manual", "analysis"] },
             "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-            "reason": { "type": ["string", "null"] }
+            "reason": { "type": ["string", "null"] },
+            "personId": { "type": ["string", "null"], "maxLength": 100 },
+            "dwellSeconds": { "type": ["number", "null"], "minimum": 0 },
+            "paymentStatus": { "enum": ["paid", "unknown", null] },
+            "paymentEventId": {
+              "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }]
+            }
           }
         },
         {
@@ -205,7 +211,13 @@
         "unpaid": { "type": "boolean" },
         "source": { "enum": ["manual", "analysis"] },
         "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "reason": { "type": ["string", "null"], "maxLength": 500 }
+        "reason": { "type": ["string", "null"], "maxLength": 500 },
+        "personId": { "type": ["string", "null"], "maxLength": 100 },
+        "dwellSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "paymentStatus": { "enum": ["paid", "unknown", null] },
+        "paymentEventId": {
+          "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }]
+        }
       },
       "additionalProperties": false
     },

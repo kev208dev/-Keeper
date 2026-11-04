@@ -34,6 +34,10 @@ export type AlertItem = {
       source?: 'manual' | 'analysis'
       confidence?: number | null
       reason?: string | null
+      personId?: string | null
+      dwellSeconds?: number | null
+      paymentStatus?: 'paid' | 'unknown' | null
+      paymentEventId?: string | null
     }
   | { kind: 'duration'; openedAt: string; closedAt: string | null; limitMinutes: number }
   | { kind: 'product'; product: string | null }

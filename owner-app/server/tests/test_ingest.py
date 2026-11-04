@@ -86,6 +86,25 @@ def test_missing_required_field_is_rejected(store):
     assert store.send(event).status_code == 422
 
 
+def test_analysis_payment_match_metadata_is_stored(store):
+    event = movement() | {
+        "source": "analysis",
+        "unpaid": False,
+        "personId": "Human 1",
+        "dwellSeconds": 13.6,
+        "paymentStatus": "paid",
+        "paymentEventId": "pay-1",
+    }
+
+    store.send_ok(event)
+
+    alert = store.dashboard(store.login())["alerts"][0]
+    assert alert["personId"] == "Human 1"
+    assert alert["dwellSeconds"] == 13.6
+    assert alert["paymentStatus"] == "paid"
+    assert alert["paymentEventId"] == "pay-1"
+
+
 def test_door_closed_stops_the_timer(store):
     store.send_ok(door_open())
 
