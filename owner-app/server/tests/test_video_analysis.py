@@ -10,6 +10,7 @@ from keeper.video_analysis import (
     PaymentNotification,
     RoiTransitionDetector,
     VideoZone,
+    YoloXPersonDetector,
     analyze_video,
     build_movement_event,
     extract_clip,
@@ -87,6 +88,73 @@ def test_centroid_tracker_keeps_identity_through_brief_detector_dropout():
         assert tracker.update([]) == {}
 
     assert list(tracker.update([(18, 12, 20, 40, 0.9)])) == [1]
+
+
+def test_centroid_tracker_scales_match_distance_for_large_person_boxes():
+    tracker = CentroidTracker(max_distance=90, max_missing=2)
+
+    first = tracker.update([(500, 100, 300, 700, 0.8)])
+    moved = tracker.update([(900, 150, 500, 750, 0.9)])
+
+    assert list(first) == [1]
+    assert list(moved) == [1]
+
+
+def test_centroid_tracker_requires_confirmation_when_configured():
+    tracker = CentroidTracker(min_confirmed=2)
+
+    assert tracker.update([(10, 10, 20, 40, 0.8)]) == {}
+    assert list(tracker.update([(12, 11, 20, 40, 0.9)])) == [1]
+    assert tracker.update([(130, 10, 20, 40, 0.7)]) == {}
+
+
+def test_centroid_tracker_does_not_over_extrapolate_after_dropout():
+    tracker = CentroidTracker(max_distance=90, max_missing=12)
+
+    assert list(tracker.update([(500, 100, 300, 700, 0.8)])) == [1]
+    assert list(tracker.update([(800, 100, 300, 700, 0.8)])) == [1]
+    for _ in range(6):
+        assert tracker.update([]) == {}
+
+    assert list(tracker.update([(100, 100, 500, 750, 0.8)])) == [1]
+
+
+def test_yolox_detector_returns_only_confident_person_boxes(monkeypatch, tmp_path: Path):
+    model = tmp_path / "yolox.onnx"
+    model.write_bytes(b"test model")
+    output = np.zeros((1, 8400, 85), dtype=np.float32)
+    # Grid cell (15, 16), stride 8 -> x=100, y=80, width=50, height=100.
+    person_index = 16 * 80 + 15
+    output[0, person_index, :4] = [0.625, 0.25, np.log(6.25), np.log(12.5)]
+    output[0, person_index, 4] = 0.9
+    output[0, person_index, 5] = 0.9
+    # A confident non-person must not leak into person tracking.
+    output[0, person_index + 1, :4] = [0.0, 0.0, np.log(6.25), np.log(12.5)]
+    output[0, person_index + 1, 4] = 0.95
+    output[0, person_index + 1, 6] = 0.95
+
+    class FakeNetwork:
+        def setPreferableBackend(self, backend):
+            pass
+
+        def setPreferableTarget(self, target):
+            pass
+
+        def setInput(self, blob):
+            assert blob.shape == (1, 3, 640, 640)
+
+        def getUnconnectedOutLayersNames(self):
+            return ["output"]
+
+        def forward(self, names):
+            return [output.copy()]
+
+    monkeypatch.setattr(cv2.dnn, "readNet", lambda path: FakeNetwork())
+    detector = YoloXPersonDetector(model, confidence_threshold=0.5)
+
+    assert detector.detect(np.zeros((640, 640, 3), dtype=np.uint8)) == [
+        (100, 80, 50, 100, pytest.approx(0.81))
+    ]
 
 
 def test_roi_transition_requires_stable_observations_in_each_zone():

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `owner-app` | 구현·자동 검증 완료 | 모바일 React 점주 앱, FastAPI, 매장 격리, 문의 답변, 보호 영상 재생, 운영 리포트 |
 | `kiosk-android` | 구현·APK 빌드 완료, 실기기 검증 필요 | API 26+, 가로 전체화면, 문의/답변, 재시도·복구, 오프라인 Supertonic 3 TTS |
-| CCTV 파일 분석 | 구현·자동 검증 완료 | MP4/MOV 입력, OpenCV HOG 사람 탐지, 추적, ROI 이동, ffmpeg 클립, 근거·확률 표시 |
+| CCTV 파일 분석 | 구현·자동 검증 완료 | MP4/MOV 입력, YOLOX/HOG 사람 탐지, 안정화 추적, ROI 이동, ffmpeg 클립, 근거·확률 표시 |
 | 웹 시뮬레이터 | 구현·자동 검증 완료 | 자동/수동 시나리오, 간격·중지·재시작, 영상 등록, 기기별 답변 분리 |
 | 스마트폰 실시간 스트림 | 확장 지점만 제공 | 우선 완료 범위는 녹화 영상 파일입니다. RTSP/WebRTC 수신기는 미구현입니다. |
 
@@ -48,4 +48,4 @@ macOS에서 저장소 루트 기준으로 실행합니다.
 - `tts/android`: 공유 Supertonic 3 Java 엔진과 모델 고지
 - `scripts`: macOS 설치·기동·초기화·통합 검증
 
-모델, 실제 CCTV 영상, `.demo` DB, 기기 키는 Git에 포함하지 않습니다. TTS 코드는 MIT, Supertonic 모델은 동봉된 OpenRAIL-M 조건을 따릅니다. 현재 Homebrew FFmpeg 빌드는 GPL-3.0-or-later이며, OpenCV wheel은 Apache-2.0입니다.
+모델, 실제 CCTV 영상, `.demo` DB, 기기 키는 Git에 포함하지 않습니다. TTS 코드는 MIT, Supertonic 모델은 동봉된 OpenRAIL-M 조건을 따릅니다. 현재 Homebrew FFmpeg 빌드는 GPL-3.0-or-later이며, OpenCV wheel과 선택형 OpenCV Zoo YOLOX 모델은 Apache-2.0입니다.

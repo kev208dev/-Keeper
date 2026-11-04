@@ -91,6 +91,7 @@ class _Track:
     detection: Detection
     missing: int = 0
     velocity: tuple[float, float] = (0.0, 0.0)
+    hits: int = 1
 
     @property
     def centroid(self) -> tuple[int, int]:
@@ -152,9 +153,17 @@ def coalesce_person_detections(
 
 
 class CentroidTracker:
-    def __init__(self, max_distance: float = 90, max_missing: int = 12) -> None:
+    def __init__(
+        self,
+        max_distance: float = 90,
+        max_missing: int = 12,
+        min_confirmed: int = 1,
+    ) -> None:
+        if min_confirmed < 1:
+            raise ValueError("min_confirmed must be positive")
         self.max_distance = max_distance
         self.max_missing = max_missing
+        self.min_confirmed = min_confirmed
         self._tracks: dict[int, _Track] = {}
         self._next_id = 1
 
@@ -164,11 +173,25 @@ class CentroidTracker:
         visible: dict[int, Detection] = {}
         candidates: list[tuple[float, int, int]] = []
         for track_id, track in self._tracks.items():
-            allowed_distance = self.max_distance * (1 + min(track.missing, 4) * 0.2)
             for index, detection in enumerate(detections):
                 x, y, width, height, _ = detection
                 centroid = (x + width / 2, y + height / 2)
-                distance = math.dist(track.predicted_centroid, centroid)
+                old_width, old_height = track.detection[2:4]
+                person_scale = max(
+                    math.hypot(old_width, old_height),
+                    math.hypot(width, height),
+                )
+                allowed_distance = max(self.max_distance, person_scale * 0.65) * (
+                    1 + min(track.missing, 4) * 0.2
+                )
+                # Velocity helps through short smooth dropouts, but a detector can
+                # re-acquire a person after they reverse direction. Keep the last
+                # observed centroid as a second gate so extrapolation cannot create
+                # a new identity by itself.
+                distance = min(
+                    math.dist(track.predicted_centroid, centroid),
+                    math.dist(track.centroid, centroid),
+                )
                 iou = _box_iou(track.detection, detection)
                 if distance <= allowed_distance or iou >= 0.05:
                     # Global candidate ordering avoids the track-iteration bias of a
@@ -189,9 +212,11 @@ class CentroidTracker:
             )
             track.detection = detections[index]
             track.missing = 0
+            track.hits += 1
             unmatched_tracks.remove(track_id)
             unmatched_detections.remove(index)
-            visible[track_id] = track.detection
+            if track.hits >= self.min_confirmed:
+                visible[track_id] = track.detection
 
         for track_id in list(unmatched_tracks):
             track = self._tracks[track_id]
@@ -204,7 +229,8 @@ class CentroidTracker:
             self._next_id += 1
             track = _Track(detections[index])
             self._tracks[track_id] = track
-            visible[track_id] = track.detection
+            if track.hits >= self.min_confirmed:
+                visible[track_id] = track.detection
         return visible
 
 
@@ -326,6 +352,89 @@ class HogPersonDetector:
         return coalesce_person_detections(detections)
 
 
+class YoloXPersonDetector:
+    """OpenCV Zoo YOLOX-S COCO detector restricted to the person class.
+
+    The model is downloaded separately and remains outside Git. Model and reference
+    implementation: OpenCV Zoo, Apache-2.0.
+    """
+
+    input_size = 640
+    strides = (8, 16, 32)
+
+    def __init__(
+        self,
+        model_path: str | Path,
+        confidence_threshold: float = 0.45,
+        nms_threshold: float = 0.5,
+    ) -> None:
+        path = Path(model_path)
+        if not path.is_file():
+            raise ValueError(f"YOLOX 모델 파일을 찾을 수 없습니다: {path}")
+        self.confidence_threshold = confidence_threshold
+        self.nms_threshold = nms_threshold
+        self.net = cv2.dnn.readNet(str(path))
+        self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
+        self.net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
+        grids: list[np.ndarray] = []
+        expanded_strides: list[np.ndarray] = []
+        for stride in self.strides:
+            size = self.input_size // stride
+            grid_x, grid_y = np.meshgrid(np.arange(size), np.arange(size))
+            grid = np.stack((grid_x, grid_y), axis=2).reshape(1, -1, 2)
+            grids.append(grid)
+            expanded_strides.append(np.full((*grid.shape[:2], 1), stride))
+        self.grids = np.concatenate(grids, axis=1)[0]
+        self.expanded_strides = np.concatenate(expanded_strides, axis=1)[0]
+
+    def detect(self, frame: np.ndarray) -> list[Detection]:
+        ratio = min(self.input_size / frame.shape[0], self.input_size / frame.shape[1])
+        resized = cv2.resize(
+            cv2.cvtColor(frame, cv2.COLOR_BGR2RGB),
+            (int(frame.shape[1] * ratio), int(frame.shape[0] * ratio)),
+            interpolation=cv2.INTER_LINEAR,
+        ).astype(np.float32)
+        padded = np.full(
+            (self.input_size, self.input_size, 3), 114, dtype=np.float32
+        )
+        padded[: resized.shape[0], : resized.shape[1]] = resized
+        self.net.setInput(np.transpose(padded, (2, 0, 1))[np.newaxis, ...])
+        raw = self.net.forward(self.net.getUnconnectedOutLayersNames())[0][0]
+        raw[:, :2] = (raw[:, :2] + self.grids) * self.expanded_strides
+        raw[:, 2:4] = np.exp(raw[:, 2:4]) * self.expanded_strides
+
+        boxes = np.empty_like(raw[:, :4])
+        boxes[:, 0] = raw[:, 0] - raw[:, 2] / 2
+        boxes[:, 1] = raw[:, 1] - raw[:, 3] / 2
+        boxes[:, 2:4] = raw[:, 2:4]
+        person_scores = raw[:, 4] * raw[:, 5]
+        keep = cv2.dnn.NMSBoxes(
+            boxes.tolist(),
+            person_scores.tolist(),
+            self.confidence_threshold,
+            self.nms_threshold,
+        )
+        detections: list[Detection] = []
+        for index in np.asarray(keep).reshape(-1):
+            x, y, width, height = boxes[index] / ratio
+            left = max(0, int(round(x)))
+            top = max(0, int(round(y)))
+            right = min(frame.shape[1], int(round(x + width)))
+            bottom = min(frame.shape[0], int(round(y + height)))
+            if right <= left or bottom <= top:
+                continue
+            detections.append(
+                (
+                    left,
+                    top,
+                    right - left,
+                    bottom - top,
+                    float(person_scores[index]),
+                )
+            )
+        return detections
+
+
 def analyze_video(
     source: str | Path,
     zones: list[VideoZone],
@@ -349,7 +458,7 @@ def analyze_video(
         raise ValueError("영상 FPS 정보를 읽을 수 없습니다.")
 
     object_detector = detector or HogPersonDetector()
-    tracker = CentroidTracker()
+    tracker = CentroidTracker(min_confirmed=2)
     transitions = RoiTransitionDetector(zones, stable_frames)
     found: list[Transition] = []
     people: dict[int, _PersonState] = {}
@@ -636,6 +745,7 @@ def run_pipeline(
     sample_every: int,
     payment_notifications: list[PaymentNotification] | None = None,
     kiosk_zone: str | None = None,
+    detector: ObjectDetector | None = None,
 ) -> dict:
     now = datetime.now().astimezone().isoformat()
     client.send_event(
@@ -655,6 +765,7 @@ def run_pipeline(
         report = analyze_video(
             source,
             zones,
+            detector=detector,
             sample_every=sample_every,
             annotated_output=annotated_source,
             payment_notifications=payment_notifications,
@@ -708,6 +819,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--camera-location", default="매장")
     parser.add_argument("--sample-every", type=int, default=5)
     parser.add_argument(
+        "--model",
+        type=Path,
+        help="OpenCV Zoo YOLOX ONNX 모델 경로. 생략하면 내장 HOG를 사용합니다.",
+    )
+    parser.add_argument(
         "--payments",
         type=Path,
         help='결제 알림 JSON (예: {"notifications":[{"eventId":"pay-1","atSeconds":6.2}]})',
@@ -725,6 +841,7 @@ def main(argv: list[str] | None = None) -> int:
         args.sample_every,
         load_payment_notifications(args.payments) if args.payments else None,
         args.kiosk_zone,
+        YoloXPersonDetector(args.model) if args.model else None,
     )
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.report:

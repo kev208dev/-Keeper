@@ -2,7 +2,7 @@
 
 ## 지원 형식과 정확한 범위
 
-서버는 MP4, MOV, M4V, WebM 등록과 인증된 재생을 지원합니다. 분석 CLI는 OpenCV가 읽을 수 있는 로컬 영상 파일을 샘플링하고, OpenCV HOG 사람 탐지 → 중심점 추적 → ROI 안정 전환 → ffmpeg 실제 클립 생성 → API 등록 순서로 처리합니다.
+서버는 MP4, MOV, M4V, WebM 등록과 인증된 재생을 지원합니다. 분석 CLI는 OpenCV가 읽을 수 있는 로컬 영상 파일을 샘플링하고, 사람 탐지 → 확인 프레임·크기 보정 추적 → ROI 안정 전환 → ffmpeg 실제 클립 생성 → API 등록 순서로 처리합니다. 실제 CCTV에는 OpenCV Zoo YOLOX를 권장하며, 모델을 지정하지 않으면 가벼운 내장 HOG로 대체합니다.
 
 이 파이프라인은 사람 이동과 영상 근거를 제공할 뿐 결제나 절도를 판정하지 않습니다. 상품 훼손·냉장고 문 상태도 전용 모델/상태 입력이 없으면 자동 확정하지 않습니다.
 
@@ -19,11 +19,15 @@
 }
 ```
 
-영상 해상도에 맞춰 좌표를 조정합니다. 카메라가 흔들리거나 사람이 너무 작으면 HOG가 탐지하지 못할 수 있으므로 고정 카메라·밝은 영상·전신이 보이는 구도를 권장합니다.
+영상 해상도에 맞춰 좌표를 조정합니다. 카메라가 흔들리거나 사람이 너무 작으면 탐지하지 못할 수 있으므로 고정 카메라·밝은 영상·전신이 보이는 구도를 권장합니다.
 
 ## 실제 파일 분석
 
-서버를 시작하고 `.demo/credentials.json`의 기기 키를 사용합니다.
+서버를 시작하고 `.demo/credentials.json`의 기기 키를 사용합니다. 실제 영상 분석 전 약 35MB의 Apache-2.0 YOLOX 모델을 Git 밖의 `.demo/models`에 내려받습니다.
+
+```bash
+./scripts/download-yolox-model.sh
+```
 
 ```bash
 cd owner-app/server
@@ -34,6 +38,7 @@ cd owner-app/server
   --camera-id cam-01 \
   --camera-name '입구 카메라' \
   --camera-location '출입구' \
+  --model ../../.demo/models/object_detection_yolox_2022nov.onnx \
   --report ../../.demo/analysis-report.json
 ```
 
@@ -48,11 +53,12 @@ cd owner-app/server
 ./scripts/check-demo.sh --full
 ```
 
-이 검증은 밝은 사각형 fixture용 결정적 detector를 사용해 ROI/추적/클립/API 배선을 검증합니다. 실제 HOG 사람 탐지 정확도를 검증한 것으로 해석하면 안 됩니다. HOG 자체와 실제 VideoCapture/ffmpeg는 별도 자동 테스트를 통과합니다.
+이 검증은 밝은 사각형 fixture용 결정적 detector를 사용해 ROI/추적/클립/API 배선을 검증합니다. 실제 매장 사람 탐지 정확도를 검증한 것으로 해석하면 안 됩니다. YOLOX 어댑터·HOG 자체와 실제 VideoCapture/ffmpeg는 별도 자동 테스트를 통과합니다.
 
 ## 라이선스
 
 - `opencv-python-headless`: Apache-2.0
+- OpenCV Zoo YOLOX-S 모델과 참조 구현: Apache-2.0
 - 현재 Homebrew `ffmpeg` formula: GPL-3.0-or-later(포함 codec에 따라 배포 조건 확인 필요)
 - 실제 매장 CCTV 영상: 저장소에 커밋하지 않고 촬영·사용 권한을 확인
 
