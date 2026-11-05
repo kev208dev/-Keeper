@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import CameraPreview from '../components/CameraPreview'
+import LiveCamera from '../components/LiveCamera'
 import { SectionHead, Sheet, alertIcons } from '../components/common'
 import { Chevron, Icon } from '../components/icons'
 import { getActiveCamera, getCameraCaption, getCameraLabel, getConnectedCount } from '../domain/rules'
@@ -28,6 +29,9 @@ export default function CctvPage({ cameras, clips, cameraId, onSelectCamera, loa
       {active ? (
         <>
           <div className="page-x">
+            <LiveCamera cameraId={active.id} />
+            {active.status !== 'connected' && <span className="tag orange">연결 끊김</span>}
+            {active.mediaId && <details><summary>저장된 녹화영상</summary>
             <CameraPreview
               title={active.location}
               caption={active.name}
@@ -35,6 +39,7 @@ export default function CctvPage({ cameras, clips, cameraId, onSelectCamera, loa
               mediaId={active.mediaId}
               loadMediaUrl={loadMediaUrl}
             />
+            </details>}
           </div>
           <p className="subline page-x cam-hint">카메라를 선택해 화면을 전환해 보세요.</p>
           <div className="cam-tabs">
@@ -102,7 +107,7 @@ export default function CctvPage({ cameras, clips, cameraId, onSelectCamera, loa
       <button type="button" className="wide-action" onClick={() => setShowInfo(true)}>
         카메라 관리 정보 보기
       </button>
-      <p className="bottom-note">등록된 녹화영상이 있으면 보호된 서버 경로에서 재생합니다.</p>
+      <p className="bottom-note">LIVE 화면은 현재 들어오는 영상이며, 사건 클립은 감지 전후 구간을 자동 저장합니다.</p>
 
       {showInfo && (
         <Sheet

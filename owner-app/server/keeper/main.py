@@ -1,4 +1,5 @@
 import os
+import time
 import sqlite3
 from hashlib import sha256
 from collections.abc import Callable
@@ -145,6 +146,27 @@ def create_app(
         if not value or len(value) > 100:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "기기 ID 형식이 올바르지 않습니다.")
         return value
+
+    live_frames: dict[tuple[str, str], tuple[float, bytes]] = {}
+
+    @app.post('/ingest/cameras/{camera_id}/live-frame')
+    async def publish_live_frame(camera_id: str, request: Request, store_id: str = Depends(device_store)):
+        payload = bytearray()
+        async for chunk in request.stream():
+            payload.extend(chunk)
+            if len(payload) > 512_000:
+                raise HTTPException(413, '프레임이 너무 큽니다.')
+        if not payload.startswith(b'\xff\xd8'):
+            raise HTTPException(422, 'JPEG 프레임이 필요합니다.')
+        live_frames[(store_id, camera_id)] = (time.monotonic(), bytes(payload))
+        return Response(status_code=204)
+
+    @app.get('/api/cameras/{camera_id}/live-frame')
+    def read_live_frame(camera_id: str, store_id: str = Depends(owner_store)):
+        frame = live_frames.get((store_id, camera_id))
+        if frame is None or time.monotonic() - frame[0] > 3:
+            raise HTTPException(404, '라이브 입력 대기 중입니다.')
+        return Response(frame[1], media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
     async def save_media_file(
         request: Request,

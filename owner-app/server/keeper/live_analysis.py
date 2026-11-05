@@ -45,6 +45,7 @@ import numpy as np
 
 from .appliances import load_appliance_setup
 from .pose import RtmPoseEstimator
+from .live_overlay import MotionOverlay
 from .video_analysis import (
     AnalysisSession,
     BehaviorDetectionConfig,
@@ -698,6 +699,9 @@ class LiveCameraWorker:
         self._last_sampled: float | None = None
         self._threaded = False
         self._logged_links = 0
+        self._motion_overlay = MotionOverlay()
+        self._overlay_packet = None
+        self._preview = queue.Queue(maxsize=1)
 
     # payments -------------------------------------------------------------------------------
     def submit_payment(self, event_id: str, occurred_at: datetime | None = None, at_seconds: float | None = None) -> None:
@@ -756,6 +760,7 @@ class LiveCameraWorker:
             ]
             for worker in workers:
                 worker.start()
+            threading.Thread(target=self._preview_loop, daemon=True).start()
         try:
             self._capture_loop(stop)
         finally:
@@ -809,9 +814,19 @@ class LiveCameraWorker:
                 self._enqueue_latest(raw, at_seconds)
             else:
                 self._infer(raw, at_seconds)
-        snapshot = self._snapshot
+        packet = self._overlay_packet
+        snapshot = self._motion_overlay.update(frame, packet, at_seconds) if packet is not None else None
         if snapshot is not None:
             draw_overlay(frame, snapshot, at_seconds)
+        if self._threaded and self.stats.frames_captured % 2 == 0:
+            small = cv2.resize(frame, (960, 540))
+            ok, jpeg = cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 75])
+            if ok:
+                try:
+                    self._preview.get_nowait()
+                except queue.Empty:
+                    pass
+                self._preview.put_nowait(jpeg.tobytes())
         self.recorder.write(frame, at_seconds, self.source.fps or 15.0)
         with self._plan_lock:
             ready = self.planner.ready(at_seconds)
@@ -868,6 +883,7 @@ class LiveCameraWorker:
         self.stats.inference_seconds.append(time.perf_counter() - started)
         self.stats.frames_inferred += 1
         self._snapshot = self.session.snapshot()
+        self._overlay_packet = (self._snapshot, cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (640,360)), at_seconds)
         for link in self.session.links[self._logged_links :]:
             logger.info("[%s] 결제 %s → %s (후보 %s)", self.config.camera_id, link.event_id, link.status, list(link.candidates))
         self._logged_links = len(self.session.links)
@@ -906,6 +922,16 @@ class LiveCameraWorker:
         self._dispatch(("event", alert, incident, f"{event.kind} 알림 전송"))
 
     # delivery ---------------------------------------------------------------------------------
+    def _preview_loop(self):
+        while True:
+            jpeg = self._preview.get()
+            if jpeg is None:
+                return
+            try:
+                self.client._request(f'/ingest/cameras/{self.config.camera_id}/live-frame', jpeg, 'image/jpeg')
+            except Exception:
+                pass
+
     def _upload_loop(self) -> None:
         while True:
             task = self._outbox.get()
@@ -957,6 +983,12 @@ class LiveCameraWorker:
 
     # shutdown ---------------------------------------------------------------------------------
     def _shutdown(self, workers: list[threading.Thread]) -> None:
+        if self._threaded:
+            try:
+                self._preview.get_nowait()
+            except queue.Empty:
+                pass
+            self._preview.put_nowait(None)
         if workers:
             self._infer_queue_put_sentinel()
             workers[0].join(timeout=30)
