@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { readToken } from '../api/session'
 
-export default function LiveCamera({ cameraId }: { cameraId: string }) {
+export default function LiveCamera({ cameraId, fullScreen = false }: { cameraId: string; fullScreen?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [connected, setConnected] = useState(false)
   useEffect(() => {
@@ -29,12 +29,12 @@ export default function LiveCamera({ cameraId }: { cameraId: string }) {
     void next()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [cameraId])
-  return <div>
-    <div className="preview">
-      <canvas ref={canvas} className="scene" aria-label="실시간 CCTV 영상" />
+  return <div style={fullScreen ? { position: 'fixed', inset: 0, background: '#000', zIndex: 1000 } : undefined}>
+    <div className="preview" style={{ height: fullScreen ? '100%' : 'auto', aspectRatio: '16 / 9', borderRadius: fullScreen ? 0 : undefined }}>
+      <canvas ref={canvas} className="scene" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain', background: '#000' }} aria-label="실시간 CCTV 영상" />
       <div className="cam-top"><span className="cam-label">{connected ? '● LIVE' : '라이브 입력 대기'}</span></div>
     </div>
-    <p className="subline">{connected ? '실시간 분석 중 · 감지 시 사건 영상이 자동 저장됩니다.' : '이 카메라의 실시간 입력을 기다리고 있습니다.'}</p>
-    <button type="button" className="wide-action" disabled={!connected} onClick={() => { void canvas.current?.requestFullscreen?.() }}>실시간 영상 전체화면</button>
+    {!fullScreen && <><p className="subline">{connected ? '실시간 분석 중 · 감지 시 사건 영상이 자동 저장됩니다.' : '이 카메라의 실시간 입력을 기다리고 있습니다.'}</p>
+    <button type="button" className="wide-action" disabled={!connected} onClick={() => { window.location.search = new URLSearchParams({ live: cameraId }).toString() }}>실시간 영상 전체화면</button></>}
   </div>
 }

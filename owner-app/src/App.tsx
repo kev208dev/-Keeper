@@ -5,6 +5,7 @@ import { clearToken, readToken, saveToken } from './api/session'
 import OwnerApp from './OwnerApp'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
+import LiveCamera from './components/LiveCamera'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? ''
 const POLL_MS = 10_000
@@ -49,5 +50,7 @@ function ServerApp() {
 }
 
 export default function App({ dataSource = import.meta.env.VITE_DATA_SOURCE }: { dataSource?: string }) {
+  const liveCamera = new URLSearchParams(window.location.search).get('live')
+  if (liveCamera && readToken()) return <LiveCamera cameraId={liveCamera} fullScreen />
   return dataSource === 'preview' ? <PreviewApp /> : <ServerApp />
 }
