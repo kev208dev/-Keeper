@@ -164,36 +164,54 @@ def _gradient(image: np.ndarray) -> np.ndarray:
     return cv2.magnitude(cv2.Sobel(image, cv2.CV_32F, 1, 0), cv2.Sobel(image, cv2.CV_32F, 0, 1))
 
 
-def roi_change_score(reference: np.ndarray, current: np.ndarray) -> float:
+def roi_change_score(reference: np.ndarray, current: np.ndarray, mask: np.ndarray | None = None) -> float:
     """0 (same as reference) .. 1 (completely different) appearance change score.
 
     Combines structural dissimilarity (1 - normalized cross-correlation, insensitive to
     brightness and contrast drift), edge/gradient change and mean intensity change.
+    With `mask` (True inside the ROI) only pixels inside the ROI are compared.
     """
     if reference.shape != current.shape:
         current = cv2.resize(current, (reference.shape[1], reference.shape[0]))
+    if mask is not None:
+        # Outside pixels copy the reference so they can never contribute a difference.
+        current = np.where(mask, current, reference).astype(reference.dtype)
     ref, cur = _prepare(reference), _prepare(current)
-    ref_zero, cur_zero = ref - ref.mean(), cur - cur.mean()
+    inside = (
+        np.ones(ref.shape, dtype=bool)
+        if mask is None
+        else _prepare(mask.astype(np.uint8) * 255) > 127
+    )
+    if not inside.any():
+        return 0.0
+    ref_inside, cur_inside = ref[inside], cur[inside]
+    ref_zero, cur_zero = ref_inside - ref_inside.mean(), cur_inside - cur_inside.mean()
     denominator = float(np.sqrt((ref_zero * ref_zero).sum() * (cur_zero * cur_zero).sum()))
     correlation = float((ref_zero * cur_zero).sum() / denominator) if denominator > 1e-6 else 1.0
     structural = min(1.0, max(0.0, 1.0 - correlation))
-    ref_edges, cur_edges = _gradient(ref), _gradient(cur)
+    ref_edges, cur_edges = _gradient(ref)[inside], _gradient(cur)[inside]
     edge_total = float((ref_edges + cur_edges).sum())
     edge_change = float(np.abs(ref_edges - cur_edges).sum()) / edge_total if edge_total > 1e-6 else 0.0
     # Remove a global brightness offset so lighting drift alone does not read as "open".
-    intensity = float(np.mean(np.abs(cur - cur.mean() + ref.mean() - ref))) / 255.0
+    intensity = float(
+        np.mean(np.abs(cur_inside - cur_inside.mean() + ref_inside.mean() - ref_inside))
+    ) / 255.0
     return float(0.5 * structural + 0.3 * edge_change + 0.2 * min(1.0, intensity / 0.25))
 
 
-def occlusion_fraction(box: Box, people: Iterable[Detection]) -> float:
+def occlusion_fraction(box: Box, people: Iterable[Detection], mask: np.ndarray | None = None) -> float:
+    """Share of the ROI covered by person boxes; with `mask`, of the polygon area only."""
     x1, y1, x2, y2 = box
-    mask = np.zeros((y2 - y1, x2 - x1), dtype=bool)
+    covered = np.zeros((y2 - y1, x2 - x1), dtype=bool)
     for x, y, width, height, _ in people:
         left, top = max(x1, x), max(y1, y)
         right, bottom = min(x2, x + width), min(y2, y + height)
         if right > left and bottom > top:
-            mask[top - y1 : bottom - y1, left - x1 : right - x1] = True
-    return float(mask.mean()) if mask.size else 0.0
+            covered[top - y1 : bottom - y1, left - x1 : right - x1] = True
+    if mask is not None:
+        area = int(np.count_nonzero(mask))
+        return float(np.count_nonzero(covered & mask)) / area if area else 0.0
+    return float(covered.mean()) if covered.size else 0.0
 
 
 class DoorStateEstimator:
@@ -295,12 +313,18 @@ class ApplianceMonitor:
         frame: np.ndarray,
         people: Iterable[Detection],
         at_seconds: float,
+        camera_moved: bool = False,
     ) -> tuple[list[DoorObservation], list[DoorOpenAlert]]:
+        """Return 판단 불가 without updating calibrated state after camera movement."""
         boxes = list(people)
         observations: list[DoorObservation] = []
         alerts: list[DoorOpenAlert] = []
         for estimator in self.estimators:
-            observation = estimator.observe(frame, boxes, at_seconds)
+            observation = (
+                estimator._observation("unknown", None, 0.0, at_seconds)
+                if camera_moved
+                else estimator.observe(frame, boxes, at_seconds)
+            )
             key = (observation.appliance_id, observation.door_id)
             previous = self.latest.get(key)
             if previous is None or previous.state != observation.state:
@@ -308,24 +332,15 @@ class ApplianceMonitor:
             self.latest[key] = observation
             observations.append(observation)
 
-            if observation.state == "unknown":
-                # The door was not observable, so elapsed open time cannot be
-                # carried across this gap. A later visible-open frame starts a
-                # new evidence-backed episode.
-                self._opened_at.pop(key, None)
-                continue
-            known = estimator.last_known_state
-            if known == "open":
+            # Only observed opening time counts. Unknown/occluded samples end the
+            # episode; a later visible-open sample starts a new evidence window.
+            if observation.state == "open":
                 opened_at = self._opened_at.setdefault(key, at_seconds)
                 episode = (*key, opened_at)
-                if (
-                    observation.state == "open"
-                    and at_seconds - opened_at >= self.setup.open_alert_seconds
-                    and episode not in self._alerted
-                ):
+                if at_seconds - opened_at >= self.setup.open_alert_seconds and episode not in self._alerted:
                     self._alerted.add(episode)
                     alerts.append(DoorOpenAlert(observation, opened_at, ()))
-            elif known == "closed":
+            else:
                 self._opened_at.pop(key, None)
         return observations, [
             DoorOpenAlert(
@@ -342,6 +357,31 @@ class ApplianceMonitor:
 
     def summary(self) -> tuple[DoorObservation, ...]:
         return tuple(self.latest.values())
+
+
+class CameraMotionGuard:
+    """Detect a moved fixed camera so calibrated appliance ROIs are not trusted."""
+
+    def __init__(self, max_shift_fraction: float = 0.03, min_response: float = 0.05, width: int = 160) -> None:
+        self.max_shift_fraction = max_shift_fraction
+        self.min_response = min_response
+        self.width = width
+        self.reference: np.ndarray | None = None
+
+    def _small(self, frame: np.ndarray) -> np.ndarray:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+        height = max(8, round(gray.shape[0] * self.width / gray.shape[1]))
+        return cv2.resize(gray, (self.width, height), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+    def moved(self, frame: np.ndarray) -> bool:
+        small = self._small(frame)
+        if self.reference is None:
+            self.reference = small
+            return False
+        window = cv2.createHanningWindow((small.shape[1], small.shape[0]), cv2.CV_32F)
+        (dx, dy), response = cv2.phaseCorrelate(self.reference, small, window)
+        shift = float(np.hypot(dx, dy)) / self.width
+        return shift > self.max_shift_fraction or response < self.min_response
 
 
 def polygon_box(polygon: Iterable[tuple[int, int]]) -> Box:
@@ -366,12 +406,14 @@ class FixtureChangeWatch:
         persist_seconds: float = 1.0,
         person_overlap: float = 0.1,
     ) -> None:
-        points = np.asarray(list(polygon), dtype=np.int32)
-        self.box = polygon_box(points)
+        self.polygon = tuple((int(x), int(y)) for x, y in polygon)
+        # The bounding box is only a crop for speed; the polygon mask decides what counts.
+        self.box = polygon_box(self.polygon)
         x1, y1, x2, y2 = self.box
-        local = points - np.asarray((x1, y1), dtype=np.int32)
-        self.mask = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
-        cv2.fillPoly(self.mask, [local], 1)
+        mask = np.zeros((y2 - y1, x2 - x1), dtype=np.uint8)
+        points = np.asarray(self.polygon, dtype=np.int32) - np.array([x1, y1], dtype=np.int32)
+        cv2.fillPoly(mask, [points], 1)
+        self.mask = mask.astype(bool)
         self.change_threshold = change_threshold
         self.persist_seconds = persist_seconds
         self.person_overlap = person_overlap
@@ -380,20 +422,16 @@ class FixtureChangeWatch:
         self._changed_since: float | None = None
         self._emitted = False
 
-    def _masked_crop(self, frame: np.ndarray) -> np.ndarray:
-        crop = _crop_gray(frame, self.box)
-        return np.where(self.mask, crop, 0)
+    @property
+    def emitted(self) -> bool:
+        return self._emitted
 
-    def _occlusion_fraction(self, people: Iterable[Detection]) -> float:
-        x1, y1, x2, y2 = self.box
-        covered = np.zeros_like(self.mask)
-        for x, y, width, height, _ in people:
-            left, top = max(x1, x), max(y1, y)
-            right, bottom = min(x2, x + width), min(y2, y + height)
-            if right > left and bottom > top:
-                covered[top - y1 : bottom - y1, left - x1 : right - x1] = 1
-        polygon_area = int(self.mask.sum())
-        return float(np.count_nonzero(covered & self.mask) / polygon_area) if polygon_area else 0.0
+    def rearm(self) -> None:
+        """Watch again from a fresh baseline after a live incident was reported."""
+        self.baseline = None
+        self._interacting_track = None
+        self._changed_since = None
+        self._emitted = False
 
     def observe(
         self,
@@ -403,12 +441,12 @@ class FixtureChangeWatch:
     ) -> tuple[int | None, float] | None:
         if self._emitted:
             return None
-        crop = self._masked_crop(frame)
+        crop = _crop_gray(frame, self.box)
         overlaps = {
-            track_id: self._occlusion_fraction([detection])
+            track_id: occlusion_fraction(self.box, [detection], self.mask)
             for track_id, detection in people.items()
         }
-        covered = self._occlusion_fraction(people.values())
+        covered = occlusion_fraction(self.box, people.values(), self.mask)
         if self.baseline is None:
             if covered < self.person_overlap:
                 self.baseline = crop.astype(np.float32)
@@ -418,7 +456,7 @@ class FixtureChangeWatch:
             self._changed_since = None
             return None
 
-        score = roi_change_score(self.baseline.astype(np.uint8), crop)
+        score = roi_change_score(self.baseline.astype(np.uint8), crop, self.mask)
         if self._interacting_track is None:
             if score < self.change_threshold / 2:
                 # Slow drift (lighting) is absorbed while nobody is touching the fixture.

@@ -46,6 +46,37 @@ ROI를 다시 보정해야 합니다.
 
 결제 여부는 영상에서 추정하지 않습니다. `--payments`의 외부 키오스크 이벤트(`eventId` + `atSeconds`, 또는 `occurredAt` + 최상위 `videoStartedAt`) 시점에 `--kiosk-zone` ROI 안의 추적 대상이 정확히 한 명일 때만 연결하고, 후보가 없거나 여러 명이면 연결하지 않습니다(`payment_links`에 사유 기록). 연결된 사람은 퇴장까지 초록색이고, 출입구 ROI에서 사라지면 `결제 완료 후 퇴장` 또는 `결제 확인 필요`로 보고합니다.
 
+## 실시간 분석 (RTSP·USB·파일)
+
+`keeper.live_analysis`는 카메라 한 대당 프로세스 하나로 실행합니다. 캡처, 추론, 업로드는 스레드로 분리되어 있습니다. 추론 큐가 차면 가장 오래된 프레임을 버리므로, 추론이 느려도 캡처와 링 버퍼 기록은 멈추지 않습니다.
+
+```bash
+cd owner-app/server
+export KEEPER_DEVICE_KEY='발급된-기기-키'   # 명령줄·로그에 남지 않도록 환경 변수 사용
+export KEEPER_PAYMENT_KEY='결제-수신-전용-키'
+.venv/bin/python -m keeper.live_analysis \
+  --source 'rtsp://user:pass@192.168.0.10:554/stream1' \
+  --camera-id cam-01 --camera-name '계산대' --camera-location '매장' \
+  --server http://127.0.0.1:8000 \
+  --roi ../../demo/store-event-detection/05-payment-roi.json --kiosk-zone 키오스크 \
+  --behavior-config ../../demo/store-event-detection/06-entrance-behavior.json \
+  --model ../../.demo/models/object_detection_yolox_2022nov.onnx \
+  --pose-model ../../.demo/models/rtmpose-m/end2end.onnx \
+  --payment-listen 0.0.0.0:8765 --inference-fps 3
+```
+
+- **입력:** `--source`에 RTSP URL, USB 카메라 번호(`0`), 영상 파일을 지정합니다. 파일은 `--realtime`이면 원본 속도로 읽습니다.
+- **연결 끊김:** 연결이 끊기면 `camera.status` disconnected를 보냅니다. 1, 2, 4, …초 간격으로 최대 30초까지 늘려 가며 다시 연결하고, 다시 연결되면 connected를 보냅니다.
+- **종료:** SIGINT/SIGTERM을 받으면 남은 클립을 정리해 보내고, 임시 세그먼트를 삭제합니다.
+- **링 버퍼:** 2초 길이의 mp4v 세그먼트를 디스크에 두고, 직전 구간 + 진행 중인 사건 구간만 남깁니다. 사건이 생기면 감지 10초 전부터 마지막 감지 15초 후까지를 H.264/yuv420p MP4(faststart)로 만듭니다. 구간이 겹치는 사건은 60초 안에서 클립 하나를 함께 씁니다.
+- **사건 묶기:** 같은 유형과 같은 Human ID의 반복 감지는 `--cooldown-seconds`(기본 30초) 동안 사건 하나로 묶습니다. cooldown이 지난 뒤의 감지는 새 알림이 됩니다.
+- **전송 순서:** 알림 이벤트를 먼저 보내고, 사건 후 구간 녹화가 끝나면 클립을 업로드한 뒤 `clip.ready`로 연결합니다. 실패하면 제한된 횟수만큼 재시도하고 로그를 남깁니다.
+- **결제 연결:** POS 또는 결제 기능이 있는 키오스크가 `POST /payments`로 결제 이벤트를 보냅니다. 헤더는 `X-Device-Key`, 본문은 `{"eventId","occurredAt"}`입니다. Android 기기에서는 `http://<Mac의 Wi-Fi IP>:8765/payments`로 호출해야 하며 `127.0.0.1`은 Android 자신을 가리킵니다. 외부 기기에서 받을 때만 `0.0.0.0` 또는 매장 LAN 주소에 바인딩하고 방화벽으로 내부망에 제한하세요. 결제 시점에 키오스크 ROI에 한 명만 있을 때만 그 Human에게 연결합니다.
+- 현재 Android #Keeper 앱은 안내·문의 키오스크이고 실제 결제 엔진이 없습니다. 따라서 실제 운영에서는 POS 승인 콜백이 위 엔드포인트를 호출하도록 연동해야 하며, 테스트 호출을 실결제 검증으로 해석하면 안 됩니다.
+- **냉장고 문(`--appliances`):** 고정 CCTV에서만 쓰세요. 화면 전체가 첫 프레임 대비 이동하면 문 상태를 판단 불가로 처리합니다.
+- **ffmpeg:** H.264 클립 인코딩에 필요합니다. PATH에서 찾거나, `KEEPER_FFMPEG`로 실행 파일 경로를 지정합니다.
+- **로그 보안:** RTSP 비밀번호와 쿼리 토큰은 로그에서 `***`로 가립니다. 기기 키는 로그에 남기지 않습니다.
+
 ## CCTV 훼손·가림
 
 화면 전체 변화와 사람 검출 단절만으로는 잘못 촬영된 영상과 실제 훼손을 구분할 수 없어 자동 감지는 기본 비활성화입니다(`camera_tampering_enabled: false`). 이벤트 계약은 다른 연동을 위해 유지합니다.
@@ -108,4 +139,4 @@ cd owner-app/server
 - 현재 Homebrew `ffmpeg` formula: GPL-3.0-or-later(포함 codec에 따라 배포 조건 확인 필요)
 - 실제 매장 CCTV 영상: 저장소에 커밋하지 않고 촬영·사용 권한을 확인
 
-스마트폰 실시간 RTSP/WebRTC 입력은 이번 완료 범위에 포함되지 않습니다. 파일 입력과 API 경계가 스트림 어댑터 확장 지점입니다.
+RTSP·USB·파일 입력과 사건 클립 알림은 지원합니다. 점주 앱의 저지연 실시간 시청용 HLS/WebRTC 중계는 이번 범위에 포함되지 않습니다.

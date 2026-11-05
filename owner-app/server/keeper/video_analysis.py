@@ -21,7 +21,7 @@ import json
 import math
 import subprocess
 import tempfile
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -36,10 +36,10 @@ import numpy as np
 from .appliances import (
     ApplianceMonitor,
     ApplianceSetup,
+    CameraMotionGuard,
     DoorObservation,
     FixtureChangeWatch,
     load_appliance_setup,
-    polygon_box,
 )
 from .overlay import draw_appliances, draw_person
 from .pose import PersonPose, PoseEstimator, PostureConfig, RtmPoseEstimator, assess_posture
@@ -232,6 +232,12 @@ class BehaviorDetector:
             return []
         self._emitted.add(key)
         return [BehaviorEvent(kind, at_seconds, confidence, track_id, reason, details)]
+
+    def rearm(self) -> None:
+        """Live mode lets conditions report again; the incident tracker applies cooldown."""
+        self._emitted.clear()
+        if self.damage_watch is not None and self.damage_watch.emitted:
+            self.damage_watch.rearm()
 
     def _observe_camera(self, frame: np.ndarray, visible: dict[int, Detection], at_seconds: float) -> list[BehaviorEvent]:
         gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90))
@@ -941,6 +947,228 @@ def door_open_event(alert, open_alert_seconds: float) -> BehaviorEvent:
     )
 
 
+@dataclass(frozen=True)
+class OverlaySnapshot:
+    """Immutable view published by inference and drawn by the capture thread."""
+
+    visible: dict[int, Detection]
+    poses: dict[int, PersonPose]
+    paid: frozenset[int]
+    first_seen: dict[int, float]
+    appliances: tuple = ()
+    doors: dict = field(default_factory=dict)
+    min_keypoint_score: float = 0.3
+    low_confidence: float = 0.35
+
+
+def draw_overlay(frame: np.ndarray, snapshot: OverlaySnapshot, now_seconds: float) -> None:
+    if snapshot.appliances:
+        draw_appliances(frame, snapshot.appliances, snapshot.doors)
+    for track_id, detection in snapshot.visible.items():
+        draw_person(
+            frame,
+            track_id,
+            detection,
+            snapshot.poses.get(track_id),
+            track_id in snapshot.paid,
+            now_seconds - snapshot.first_seen.get(track_id, now_seconds),
+            min_keypoint_score=snapshot.min_keypoint_score,
+            low_confidence=snapshot.low_confidence,
+        )
+
+
+class AnalysisSession:
+    """Per-camera state shared by file analysis and the live CCTV worker."""
+
+    def __init__(
+        self,
+        zones: list[VideoZone],
+        detector: ObjectDetector | None = None,
+        *,
+        stable_frames: int = 2,
+        payment_notifications: list[PaymentNotification] | None = None,
+        kiosk_zone: str | None = None,
+        behavior_config: BehaviorDetectionConfig | None = None,
+        pose_estimator: PoseEstimator | None = None,
+        appliances: ApplianceSetup | None = None,
+        max_missing: int = 24,
+        low_confidence: float = 0.35,
+        live: bool = False,
+    ) -> None:
+        self.notifications = sorted(payment_notifications or [], key=lambda item: item.at_seconds)
+        if self.notifications and not kiosk_zone:
+            raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
+        self.zones = zones
+        self.kiosk = _find_zone(zones, kiosk_zone, "키오스크")
+        self.behavior_config = behavior_config
+        self.exit_zone = _find_zone(zones, behavior_config.exit_zone if behavior_config else None, "출입구")
+        self.behavior_detector = BehaviorDetector(behavior_config, zones) if behavior_config else None
+        self.linker = PaymentLinker(self.kiosk) if self.kiosk is not None else None
+        self.min_keypoint_score = behavior_config.min_keypoint_score if behavior_config else 0.3
+        self.low_confidence = low_confidence
+        self.detector = detector or HogPersonDetector()
+        self.pose_estimator = pose_estimator
+        self.tracker = CentroidTracker(min_confirmed=2, max_missing=max_missing)
+        self.transitions = RoiTransitionDetector(zones, stable_frames)
+        self.monitor = ApplianceMonitor(appliances) if appliances is not None else None
+        self.camera_guard = CameraMotionGuard() if appliances is not None and live else None
+        self.live = live
+        self.found: list[Transition] = []
+        self.behavior_events: list[BehaviorEvent] = []
+        self.links: list[PaymentLink] = []
+        self.people: dict[int, _PersonState] = {}
+        self.visible: dict[int, Detection] = {}
+        self.track_poses: dict[int, PersonPose] = {}
+        self.processed = 0
+        self._notification_index = 0
+        self._reported_exits: set[int] = set()
+
+    def add_payment(self, notification: PaymentNotification) -> None:
+        """Queue a kiosk payment that arrived while the stream is running."""
+        if self.linker is None:
+            raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
+        pending = self.notifications[self._notification_index :]
+        pending.append(notification)
+        pending.sort(key=lambda item: item.at_seconds)
+        self.notifications = self.notifications[: self._notification_index] + pending
+
+    def summarize(self, track_id: int) -> PersonSummary:
+        return _summarize_person(track_id, self.people[track_id], self.exit_zone)
+
+    def observe(self, frame: np.ndarray, at_seconds: float) -> list[BehaviorEvent]:
+        self.processed += 1
+        detections = [
+            detection
+            for detection in self.detector.detect(frame)
+            if any(zone.contains(_centroid(detection)) for zone in self.zones)
+        ]
+        detection_poses: list[PersonPose | None] = (
+            self.pose_estimator.estimate(frame, detections)
+            if self.pose_estimator and detections
+            else [None] * len(detections)
+        )
+        self.visible = visible = self.tracker.update(detections, detection_poses, frame)
+        self.track_poses = associate_poses(self.tracker, visible, detection_poses)
+
+        # A confirmed visitor who disappears from the exit ROI ends immediately so a
+        # later similar-looking entrant cannot inherit the previous payment state. A new
+        # entrant briefly missed inside the exit ROI keeps the normal max_missing grace.
+        if self.exit_zone is not None:
+            for track_id in self.tracker.active_track_ids:
+                state = self.people.get(track_id)
+                if (
+                    track_id not in visible
+                    and state is not None
+                    and state.visited_non_exit
+                    and state.last_position is not None
+                    and self.exit_zone.contains(state.last_position)
+                ):
+                    self.tracker.retire(track_id)
+
+        removed = list(self.tracker.removed)
+        for track_id in removed:
+            if track_id in self.people:
+                self.people[track_id].lost = True
+        for track_id, detection in visible.items():
+            state = self.people.setdefault(track_id, _PersonState(at_seconds, at_seconds))
+            state.last_seen_seconds = at_seconds
+            state.lost = False
+            state.last_position = _centroid(detection)
+            state.last_zone = self.transitions._zone_at(state.last_position)
+            if self.exit_zone is not None and state.last_zone != self.exit_zone.name:
+                state.visited_non_exit = True
+            movement = self.transitions.observe(track_id, state.last_position, at_seconds, detection[4])
+            if movement is not None:
+                self.found.append(movement)
+
+        newly_paid_track_ids: list[int] = []
+        while (
+            self._notification_index < len(self.notifications)
+            and self.notifications[self._notification_index].at_seconds <= at_seconds
+        ):
+            if self.linker is not None:
+                link = self.linker.link(
+                    self.notifications[self._notification_index], visible, self.people, at_seconds
+                )
+                self.links.append(link)
+                if link.status == "linked" and link.track_id is not None:
+                    newly_paid_track_ids.append(link.track_id)
+            self._notification_index += 1
+
+        events: list[BehaviorEvent] = []
+        if self.behavior_detector is not None:
+            if self.live:
+                self.behavior_detector.rearm()
+            events.extend(
+                self.behavior_detector.observe(
+                    frame, visible, at_seconds, newly_paid_track_ids, self.track_poses
+                )
+            )
+        if self.monitor is not None:
+            moved = self.camera_guard.moved(frame) if self.camera_guard is not None else False
+            _, door_alerts = self.monitor.observe(
+                frame, visible.values(), at_seconds, camera_moved=moved
+            )
+            events.extend(
+                door_open_event(alert, self.monitor.setup.open_alert_seconds) for alert in door_alerts
+            )
+        if self.live and self.behavior_config is not None:
+            for track_id in removed:
+                if track_id in self.people and track_id not in self._reported_exits:
+                    self._reported_exits.add(track_id)
+                    events.extend(
+                        event
+                        for event in classify_transition_events(
+                            (), [self.summarize(track_id)], self.behavior_config
+                        )
+                        if event.kind == "entrance_exit"
+                    )
+        self.behavior_events.extend(events)
+        return events
+
+    def snapshot(self) -> OverlaySnapshot:
+        return OverlaySnapshot(
+            dict(self.visible),
+            dict(self.track_poses),
+            frozenset(
+                track_id for track_id, state in self.people.items() if state.payment_event_id is not None
+            ),
+            {track_id: state.first_seen_seconds for track_id, state in self.people.items()},
+            self.monitor.setup.appliances if self.monitor is not None else (),
+            dict(self.monitor.latest) if self.monitor is not None else {},
+            self.min_keypoint_score,
+            self.low_confidence,
+        )
+
+    def draw(self, frame: np.ndarray, now_seconds: float) -> None:
+        draw_overlay(frame, self.snapshot(), now_seconds)
+
+    def finish(self) -> tuple[PersonSummary, ...]:
+        """Produce the end-of-file summary used by batch analysis."""
+        for track_id, state in self.people.items():
+            if track_id not in self.visible and not state.lost:
+                if self.exit_zone is None or (
+                    state.last_position and self.exit_zone.contains(state.last_position)
+                ):
+                    state.lost = True
+        summaries = tuple(
+            _summarize_person(track_id, state, self.exit_zone)
+            for track_id, state in sorted(self.people.items())
+        )
+        if self.behavior_config is not None:
+            known = {
+                (event.kind, event.track_id)
+                for event in self.behavior_events
+                if event.track_id is not None
+            }
+            for event in classify_transition_events(self.found, summaries, self.behavior_config):
+                if (event.kind, event.track_id) not in known:
+                    self.behavior_events.append(event)
+                    known.add((event.kind, event.track_id))
+        self.behavior_events.sort(key=lambda event: event.at_seconds)
+        return summaries
+
+
 def analyze_video(
     source: str | Path,
     zones: list[VideoZone],
@@ -969,26 +1197,21 @@ def analyze_video(
         raise ValueError("영상 FPS 정보를 읽을 수 없습니다.")
 
     try:
-        notifications = sorted(payment_notifications or [], key=lambda item: item.at_seconds)
-        if notifications and not kiosk_zone:
-            raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
-        kiosk = _find_zone(zones, kiosk_zone, "키오스크")
-        exit_zone = _find_zone(zones, behavior_config.exit_zone if behavior_config else None, "출입구")
-        behavior_detector = BehaviorDetector(behavior_config, zones) if behavior_config else None
+        session = AnalysisSession(
+            zones,
+            detector,
+            stable_frames=stable_frames,
+            payment_notifications=payment_notifications,
+            kiosk_zone=kiosk_zone,
+            behavior_config=behavior_config,
+            pose_estimator=pose_estimator,
+            appliances=appliances,
+            max_missing=max_missing,
+            low_confidence=low_confidence,
+        )
     except ValueError:
         capture.release()
         raise
-    linker = PaymentLinker(kiosk) if kiosk is not None else None
-    min_keypoint_score = behavior_config.min_keypoint_score if behavior_config else 0.3
-    object_detector = detector or HogPersonDetector()
-    tracker = CentroidTracker(min_confirmed=2, max_missing=max_missing)
-    transitions = RoiTransitionDetector(zones, stable_frames)
-    monitor = ApplianceMonitor(appliances) if appliances is not None else None
-    found: list[Transition] = []
-    behavior_events: list[BehaviorEvent] = []
-    links: list[PaymentLink] = []
-    people: dict[int, _PersonState] = {}
-    notification_index = 0
 
     writer: cv2.VideoWriter | None = None
     if annotated_output is not None:
@@ -1003,92 +1226,16 @@ def analyze_video(
         if not writer.isOpened():
             capture.release()
             raise RuntimeError(f"주석 영상을 만들 수 없습니다: {target}")
-    processed = 0
     frame_index = 0
-    visible: dict[int, Detection] = {}
-    track_poses: dict[int, PersonPose] = {}
     try:
         while True:
             ok, frame = capture.read()
             if not ok:
                 break
             if frame_index % sample_every == 0:
-                processed += 1
-                at_seconds = frame_index / fps
-                detections = [
-                    detection
-                    for detection in object_detector.detect(frame)
-                    if any(zone.contains(_centroid(detection)) for zone in zones)
-                ]
-                detection_poses: list[PersonPose | None] = (
-                    pose_estimator.estimate(frame, detections) if pose_estimator and detections else [None] * len(detections)
-                )
-                visible = tracker.update(detections, detection_poses, frame)
-                track_poses = associate_poses(tracker, visible, detection_poses)
-                if exit_zone is not None:
-                    for track_id in tracker.active_track_ids:
-                        state = people.get(track_id)
-                        if (
-                            track_id not in visible
-                            and state is not None
-                            and state.visited_non_exit
-                            and state.last_position is not None
-                            and exit_zone.contains(state.last_position)
-                        ):
-                            # A disappearance from the configured exit closes this
-                            # visit immediately. General in-store occlusions still
-                            # retain the normal max_missing grace period.
-                            tracker.retire(track_id)
-                for track_id in tracker.removed:
-                    if track_id in people:
-                        people[track_id].lost = True
-                for track_id, detection in visible.items():
-                    state = people.setdefault(track_id, _PersonState(at_seconds, at_seconds))
-                    state.last_seen_seconds = at_seconds
-                    state.lost = False
-                    state.last_position = _centroid(detection)
-                    state.last_zone = transitions._zone_at(state.last_position)
-                    if exit_zone is not None and state.last_zone != exit_zone.name:
-                        state.visited_non_exit = True
-                    movement = transitions.observe(track_id, state.last_position, at_seconds, detection[4])
-                    if movement is not None:
-                        found.append(movement)
-                newly_paid_track_ids: list[int] = []
-                while (
-                    notification_index < len(notifications)
-                    and notifications[notification_index].at_seconds <= at_seconds
-                ):
-                    if linker is not None:
-                        link = linker.link(notifications[notification_index], visible, people, at_seconds)
-                        links.append(link)
-                        if link.status == "linked" and link.track_id is not None:
-                            newly_paid_track_ids.append(link.track_id)
-                    notification_index += 1
-                if behavior_detector is not None:
-                    behavior_events.extend(
-                        behavior_detector.observe(frame, visible, at_seconds, newly_paid_track_ids, track_poses)
-                    )
-                if monitor is not None:
-                    _, door_alerts = monitor.observe(frame, visible.values(), at_seconds)
-                    behavior_events.extend(
-                        door_open_event(alert, monitor.setup.open_alert_seconds) for alert in door_alerts
-                    )
+                session.observe(frame, frame_index / fps)
             if writer is not None:
-                now = frame_index / fps
-                if monitor is not None:
-                    draw_appliances(frame, monitor.setup.appliances, monitor.latest)
-                for track_id, detection in visible.items():
-                    state = people[track_id]
-                    draw_person(
-                        frame,
-                        track_id,
-                        detection,
-                        track_poses.get(track_id),
-                        state.payment_event_id is not None,
-                        now - state.first_seen_seconds,
-                        min_keypoint_score=min_keypoint_score,
-                        low_confidence=low_confidence,
-                    )
+                session.draw(frame, frame_index / fps)
                 writer.write(frame)
             frame_index += 1
     finally:
@@ -1096,31 +1243,17 @@ def analyze_video(
         if writer is not None:
             writer.release()
     duration = (total_frames or frame_index) / fps
-    # People who were not visible in the last sampled frame left the camera view before the
-    # video ended. With an exit ROI they count as exits only when last seen inside it.
-    for track_id, state in people.items():
-        if track_id not in visible and not state.lost:
-            if exit_zone is None or (state.last_position and exit_zone.contains(state.last_position)):
-                state.lost = True
-    summaries = tuple(
-        _summarize_person(track_id, state, exit_zone) for track_id, state in sorted(people.items())
-    )
-    if behavior_config is not None:
-        known = {(event.kind, event.track_id) for event in behavior_events if event.track_id is not None}
-        for event in classify_transition_events(found, summaries, behavior_config):
-            if (event.kind, event.track_id) not in known:
-                behavior_events.append(event)
-                known.add((event.kind, event.track_id))
-    behavior_events.sort(key=lambda event: event.at_seconds)
+    summaries = session.finish()
+    monitor = session.monitor
     return AnalysisReport(
         str(path),
         duration,
-        processed,
-        tuple(found),
+        session.processed,
+        tuple(session.found),
         summaries,
-        tuple(behavior_events),
+        tuple(session.behavior_events),
         tuple(monitor.changes) if monitor is not None else (),
-        tuple(links),
+        tuple(session.links),
     )
 
 

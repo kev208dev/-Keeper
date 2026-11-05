@@ -16,3 +16,8 @@
 *.keystore
 .env
 .env.local
+
+# Live analysis: temporary segments/clips and camera credentials
+**/live-work/
+**/keeper-live-*/
+*.rtsp.env
