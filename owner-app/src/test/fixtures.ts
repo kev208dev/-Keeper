@@ -86,7 +86,7 @@ const todayAlerts: AlertItem[] = [
   },
 ]
 
-function pastAlert(id: string, occurredAt: string, kind: AlertKind): AlertItem {
+function pastAlert(id: string, occurredAt: string, kind: Exclude<AlertKind, 'behavior'>): AlertItem {
   const base = { id, occurredAt, cameraId: 'cam-03', confirmed: true, resolution: null }
   if (kind === 'movement') {
     return {

@@ -105,6 +105,39 @@ def test_analysis_payment_match_metadata_is_stored(store):
     assert alert["paymentEventId"] == "pay-1"
 
 
+def test_video_behavior_alert_is_stored_for_owner_review(store):
+    event = {
+        "eventId": "behavior-1",
+        "type": "alert.behavior",
+        "occurredAt": "2026-10-23T14:08:00+09:00",
+        "cameraId": "cam-01",
+        "category": "person_lying",
+        "confidence": 0.86,
+        "reason": "가로형 사람 박스가 지속됐습니다.",
+        "personId": "Human 2",
+    }
+
+    store.send_ok(event)
+
+    assert store.dashboard(store.login())["alerts"] == [
+        {
+            "id": "behavior-1",
+            "kind": "behavior",
+            "label": "이상 행동 감지",
+            "tone": "red",
+            "title": "쓰러짐·눕기 의심",
+            "occurredAt": "2026-10-23T14:08:00+09:00",
+            "cameraId": "cam-01",
+            "confirmed": False,
+            "resolution": None,
+            "category": "person_lying",
+            "confidence": 0.86,
+            "reason": "가로형 사람 박스가 지속됐습니다.",
+            "personId": "Human 2",
+        }
+    ]
+
+
 def test_door_closed_stops_the_timer(store):
     store.send_ok(door_open())
 

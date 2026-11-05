@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AlertDetail } from '../api/types'
 import CameraPreview from '../components/CameraPreview'
 import { SectionHead } from '../components/common'
-import { getAlertFacts, getAlertGuide, getAlertStatus, getCameraLabel, getDoorStatus } from '../domain/rules'
+import { getAlertFacts, getAlertGuide, getAlertStatus, getCameraLabel, getDoorOpenings, getDoorStatus } from '../domain/rules'
 import { formatEventTime } from '../domain/time'
 import type { AlertItem, Camera, Clip, Resolution } from '../domain/types'
 
@@ -68,6 +68,22 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
           <span style={{ width: `${getDoorStatus(alert, now).progress}%` }} />
         </div>
       )}
+
+      {getDoorOpenings(alert)
+        .filter((door) => door.percentage !== null)
+        .map((door) => (
+          <div
+            key={door.doorId}
+            className="door-progress"
+            role="progressbar"
+            aria-label={`${door.doorId} 개방률 추정`}
+            aria-valuenow={Math.round(door.percentage ?? 0)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: `${Math.round(door.percentage ?? 0)}%` }} />
+          </div>
+        ))}
 
       <SectionHead title="확인 안내" />
       <div className="explain">{getAlertGuide(alert)}</div>

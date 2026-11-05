@@ -296,6 +296,32 @@ describe('알림 상세', () => {
     expect(screen.getByRole('progressbar', { name: '문 개방 시간' })).toHaveAttribute('aria-valuenow', '80')
   })
 
+  test('냉장고 문 알림은 판단 가능한 문만 개방률 막대로 보여준다', () => {
+    const door = {
+      ...alerts[0],
+      id: 'fridge-door',
+      kind: 'behavior',
+      title: '냉장·냉동고 문 열림 의심',
+      category: 'door_open_suspected',
+      confidence: 0.81,
+      reason: '문 상태 확인이 필요합니다.',
+      personId: null,
+      applianceId: 'fridge-01',
+      applianceLabel: '음료 냉장고',
+      doorId: 'door-01',
+      openPercentage: 68,
+      doors: [
+        { doorId: 'door-01', state: 'open', openPercentage: 68, confidence: 0.81, observedAtSeconds: 24 },
+        { doorId: 'door-02', state: 'unknown', openPercentage: null, confidence: 0, observedAtSeconds: 24 },
+      ],
+    } as AlertItem
+    renderDetail({ alertId: 'fridge-door', alerts: [door] })
+
+    expect(screen.getByRole('progressbar', { name: 'door-01 개방률 추정' })).toHaveAttribute('aria-valuenow', '68')
+    expect(screen.queryByRole('progressbar', { name: 'door-02 개방률 추정' })).not.toBeInTheDocument()
+    expect(screen.getByText('판단 불가 · 개방률 추정 판단 불가 · 신뢰도 0%')).toBeInTheDocument()
+  })
+
   test('결제가 확인된 상품 이동은 영상을 보여주지 않는다', () => {
     const paid = { ...alerts[1], unpaid: false } as AlertItem
     renderDetail({ alerts: [paid] })

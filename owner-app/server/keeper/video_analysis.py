@@ -1,8 +1,15 @@
 """Local CCTV file analysis for the Keeper demo.
 
-The built-in detector identifies people and ROI transitions. A person is marked paid only
-when an explicit kiosk payment notification arrives while exactly one tracked person is in
-the configured kiosk ROI; the analyzer never infers payment from the image. OpenCV is
+Roles are split deliberately:
+
+- OpenCV: video I/O, frame processing, coordinate transforms, drawing the analysis video.
+- YOLOX (or the bundled HOG fallback): person boxes only.
+- A separate pose model (RTMPose, see keeper.pose): joints per person box.
+- CentroidTracker: Human IDs, dwell time and payment state across the whole visit.
+
+A person is marked paid only when an explicit kiosk payment notification arrives while
+exactly one tracked person is in the configured kiosk ROI; the analyzer never infers payment
+from the image. Every event is a review request, never a confirmed incident. OpenCV is
 Apache-2.0 licensed; ffmpeg remains a separately installed system dependency whose codec
 licensing depends on the local build.
 """
@@ -14,7 +21,7 @@ import json
 import math
 import subprocess
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -25,6 +32,17 @@ from uuid import uuid4
 
 import cv2
 import numpy as np
+
+from .appliances import (
+    ApplianceMonitor,
+    ApplianceSetup,
+    DoorObservation,
+    FixtureChangeWatch,
+    load_appliance_setup,
+    polygon_box,
+)
+from .overlay import draw_appliances, draw_person
+from .pose import PersonPose, PoseEstimator, PostureConfig, RtmPoseEstimator, assess_posture
 
 
 Detection = tuple[int, int, int, int, float]
@@ -56,6 +74,15 @@ class PaymentNotification:
 
 
 @dataclass(frozen=True)
+class PaymentLink:
+    event_id: str
+    at_seconds: float
+    status: str  # linked | no_candidate | multiple_candidates | already_paid
+    track_id: int | None
+    candidates: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class PersonSummary:
     track_id: int
     first_seen_seconds: float
@@ -63,6 +90,49 @@ class PersonSummary:
     dwell_seconds: float
     payment_status: str
     payment_event_id: str | None
+    payment_linked_at_seconds: float | None = None
+    exited_at_seconds: float | None = None
+    exit_status: str = "present_at_end"  # paid_exit | payment_check_required | tracking_lost
+    last_position: tuple[int, int] | None = None
+    last_zone: str | None = None
+
+    @property
+    def entered_at_seconds(self) -> float:
+        return self.first_seen_seconds
+
+
+@dataclass(frozen=True)
+class BehaviorEvent:
+    kind: str
+    at_seconds: float
+    confidence: float
+    track_id: int | None
+    reason: str
+    details: dict | None = None
+
+
+@dataclass(frozen=True)
+class BehaviorDetectionConfig:
+    # CCTV 훼손·가림 자동 감지는 기본 비활성화. 화면 전체 변화와 사람 검출 단절만으로는
+    # 잘못 촬영된 영상과 실제 훼손을 구분할 수 없다.
+    camera_tampering_enabled: bool = False
+    camera_motion_threshold: float = 55.0
+    camera_motion_seconds: float = 2.0
+    lying_aspect_ratio: float = 1.2
+    lying_seconds: float = 4.0
+    lying_min_observations: int = 3
+    lying_pose_threshold: float = 0.6
+    min_keypoint_score: float = 0.3
+    floor_zone: str | None = None
+    door_zone: str | None = None
+    door_interaction_seconds: float = 15.0
+    # 진열대→출입구 이동만으로 도난을 분류하던 규칙은 제거됐다. 호환을 위해 키만 허용한다.
+    shelf_zone: str | None = None
+    exit_zone: str | None = None
+    damage_zone: str | None = None
+    damage_change_threshold: float = 0.2
+    damage_seconds: float = 1.0
+    damage_person_overlap: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -80,10 +150,282 @@ class AnalysisReport:
     frames_processed: int
     transitions: tuple[Transition, ...]
     people: tuple[PersonSummary, ...] = ()
+    behavior_events: tuple[BehaviorEvent, ...] = ()
+    door_observations: tuple[DoorObservation, ...] = ()
+    payment_links: tuple[PaymentLink, ...] = ()
 
 
 class ObjectDetector(Protocol):
     def detect(self, frame: np.ndarray) -> list[Detection]: ...
+
+
+def _centroid(detection: Detection) -> tuple[int, int]:
+    return detection[0] + detection[2] // 2, detection[1] + detection[3] // 2
+
+
+def _find_zone(zones: list[VideoZone] | None, name: str | None, purpose: str) -> VideoZone | None:
+    if not name:
+        return None
+    zone = next((item for item in zones or [] if item.name == name), None)
+    if zone is None:
+        raise ValueError(f"{purpose} ROI를 찾을 수 없습니다: {name}")
+    return zone
+
+
+@dataclass
+class _LyingState:
+    since: float
+    count: int = 0
+    confidence_total: float = 0.0
+    basis: str = "box_fallback"
+
+
+class BehaviorDetector:
+    """Small, explainable rules layered on top of person detections and joints.
+
+    These rules produce review-required events. They do not claim that a crime or
+    accident occurred; the owner still confirms the attached video.
+    """
+
+    def __init__(
+        self,
+        config: BehaviorDetectionConfig,
+        zones: list[VideoZone] | None = None,
+    ) -> None:
+        self.config = config
+        self.door_zone = _find_zone(zones, config.door_zone, "문")
+        self.floor_zone = _find_zone(zones, config.floor_zone, "바닥")
+        damage_zone = _find_zone(zones, config.damage_zone, "기물 파손 감시")
+        self.damage_watch = (
+            FixtureChangeWatch(
+                damage_zone.polygon,
+                config.damage_change_threshold,
+                config.damage_seconds,
+                config.damage_person_overlap,
+            )
+            if damage_zone is not None
+            else None
+        )
+        self.posture = PostureConfig(
+            min_keypoint_score=config.min_keypoint_score,
+            lying_score_threshold=config.lying_pose_threshold,
+            lying_aspect_ratio=config.lying_aspect_ratio,
+        )
+        self._previous_gray: np.ndarray | None = None
+        self._camera_motion_since: float | None = None
+        self._lying: dict[int, _LyingState] = {}
+        self._door_since: float | None = None
+        self._emitted: set[tuple[str, int | None]] = set()
+
+    def _emit_once(
+        self,
+        kind: str,
+        at_seconds: float,
+        confidence: float,
+        track_id: int | None,
+        reason: str,
+        details: dict | None = None,
+    ) -> list[BehaviorEvent]:
+        global_kinds = {"camera_tampering", "person_lying", "door_open_suspected", "product_damage"}
+        key = (kind, None if kind in global_kinds else track_id)
+        if key in self._emitted:
+            return []
+        self._emitted.add(key)
+        return [BehaviorEvent(kind, at_seconds, confidence, track_id, reason, details)]
+
+    def _observe_camera(self, frame: np.ndarray, visible: dict[int, Detection], at_seconds: float) -> list[BehaviorEvent]:
+        gray = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (160, 90))
+        motion = (
+            0.0
+            if self._previous_gray is None
+            else float(np.mean(cv2.absdiff(gray, self._previous_gray)))
+        )
+        self._previous_gray = gray
+        if not self.config.camera_tampering_enabled:
+            return []
+        if motion >= self.config.camera_motion_threshold and not visible:
+            if self._camera_motion_since is None:
+                self._camera_motion_since = at_seconds
+            if at_seconds - self._camera_motion_since >= self.config.camera_motion_seconds:
+                return self._emit_once(
+                    "camera_tampering",
+                    at_seconds,
+                    min(0.99, motion / 128),
+                    None,
+                    "화면 전체의 큰 변화와 사람 감지 단절이 지속돼 CCTV 상태 확인이 필요합니다.",
+                )
+        else:
+            self._camera_motion_since = None
+        return []
+
+    def _observe_lying(
+        self,
+        visible: dict[int, Detection],
+        poses: dict[int, PersonPose],
+        at_seconds: float,
+    ) -> list[BehaviorEvent]:
+        events: list[BehaviorEvent] = []
+        for track_id, detection in visible.items():
+            on_floor = (
+                self.floor_zone.contains(_centroid(detection)) if self.floor_zone is not None else None
+            )
+            posture = assess_posture(detection, poses.get(track_id), self.posture, on_floor)
+            if not posture.lying:
+                self._lying.pop(track_id, None)
+                continue
+            state = self._lying.setdefault(track_id, _LyingState(at_seconds))
+            state.count += 1
+            state.confidence_total += posture.confidence
+            state.basis = posture.basis
+            if (
+                at_seconds - state.since >= self.config.lying_seconds
+                and state.count >= self.config.lying_min_observations
+            ):
+                if state.basis == "pose":
+                    reason = (
+                        "관절 기반 몸통 기울기와 자세가 지속돼 쓰러짐·눕기 의심입니다. 영상 확인 필요."
+                    )
+                else:
+                    reason = (
+                        "관절을 검출하지 못해 사람 박스 비율(낮은 신뢰도)로 판단했습니다. "
+                        "쓰러짐·눕기 의심, 영상 확인 필요."
+                    )
+                events.extend(
+                    self._emit_once(
+                        "person_lying",
+                        at_seconds,
+                        min(0.99, state.confidence_total / state.count),
+                        track_id,
+                        reason,
+                        {"detectionBasis": state.basis},
+                    )
+                )
+        return events
+
+    def _observe_door_zone(self, visible: dict[int, Detection], at_seconds: float) -> list[BehaviorEvent]:
+        """Legacy proxy: a person staying at the fridge ROI. Prefer calibrated door ROIs."""
+        if self.door_zone is None:
+            return []
+        at_door = [
+            track_id for track_id, detection in visible.items() if self.door_zone.contains(_centroid(detection))
+        ]
+        if not at_door:
+            self._door_since = None
+            return []
+        if self._door_since is None:
+            self._door_since = at_seconds
+        if at_seconds - self._door_since < self.config.door_interaction_seconds:
+            return []
+        return self._emit_once(
+            "door_open_suspected",
+            at_seconds,
+            0.75,
+            at_door[0],
+            "냉장·냉동고 ROI에서 장시간 상호작용이 지속돼 문 상태 확인이 필요합니다.",
+        )
+
+    def observe(
+        self,
+        frame: np.ndarray,
+        visible: dict[int, Detection],
+        at_seconds: float,
+        newly_paid_track_ids: list[int],
+        poses: dict[int, PersonPose] | None = None,
+    ) -> list[BehaviorEvent]:
+        events = self._observe_camera(frame, visible, at_seconds)
+        events.extend(self._observe_lying(visible, poses or {}, at_seconds))
+        events.extend(self._observe_door_zone(visible, at_seconds))
+
+        if self.damage_watch is not None:
+            found = self.damage_watch.observe(frame, visible, at_seconds)
+            if found is not None:
+                track_id, score = found
+                events.extend(
+                    self._emit_once(
+                        "product_damage",
+                        at_seconds,
+                        min(0.95, 0.4 + score),
+                        track_id,
+                        "기물 파손 가능성이 감지되어 영상 확인이 필요합니다.",
+                        {"target": "property"},
+                    )
+                )
+
+        for track_id in newly_paid_track_ids:
+            events.extend(
+                self._emit_once(
+                    "payment_confirmed",
+                    at_seconds,
+                    1.0,
+                    track_id,
+                    "키오스크 ROI의 단일 추적 대상과 결제 알림이 연결됐습니다.",
+                )
+            )
+        return events
+
+
+def person_exit_details(person: PersonSummary) -> dict:
+    return {
+        "personId": f"Human {person.track_id}",
+        "enteredAtSeconds": round(person.first_seen_seconds, 2),
+        "exitedAtSeconds": None if person.exited_at_seconds is None else round(person.exited_at_seconds, 2),
+        "dwellSeconds": round(person.dwell_seconds, 1),
+        "lastPosition": list(person.last_position) if person.last_position else None,
+        "lastZone": person.last_zone,
+        "paymentStatus": person.payment_status,
+        "paymentEventId": person.payment_event_id,
+        "paymentLinkedAtSeconds": (
+            None if person.payment_linked_at_seconds is None else round(person.payment_linked_at_seconds, 2)
+        ),
+        "exitStatus": person.exit_status,
+    }
+
+
+def classify_transition_events(
+    transitions: list[Transition] | tuple[Transition, ...],
+    people: list[PersonSummary] | tuple[PersonSummary, ...],
+    config: BehaviorDetectionConfig,
+) -> list[BehaviorEvent]:
+    """Visit-level events. Movement alone never produces a theft classification.
+
+    `transitions` and `config` are accepted for API compatibility; the shelf→exit theft rule
+    was removed because ROI movement without a payment link is not evidence of theft.
+    """
+    del transitions, config
+    events: list[BehaviorEvent] = []
+    for person in people:
+        if person.payment_status == "paid":
+            events.append(
+                BehaviorEvent(
+                    "payment_confirmed",
+                    person.payment_linked_at_seconds
+                    if person.payment_linked_at_seconds is not None
+                    else person.last_seen_seconds,
+                    1.0,
+                    person.track_id,
+                    "키오스크 ROI의 단일 추적 대상과 결제 알림이 연결됐습니다.",
+                )
+            )
+        if person.exit_status == "paid_exit":
+            reason = "결제 이벤트가 연결된 사람이 퇴장했습니다. 결제 완료 후 퇴장."
+        elif person.exit_status == "payment_check_required":
+            reason = (
+                "연결된 결제 이벤트 없이 퇴장했습니다. 결제 확인 필요(미결제 의심) — "
+                "영상만으로 절도를 확정하지 않습니다."
+            )
+        else:
+            continue
+        events.append(
+            BehaviorEvent(
+                "entrance_exit",
+                person.exited_at_seconds if person.exited_at_seconds is not None else person.last_seen_seconds,
+                1.0 if person.payment_status == "paid" else 0.7,
+                person.track_id,
+                reason,
+                person_exit_details(person),
+            )
+        )
+    return events
 
 
 @dataclass
@@ -92,6 +434,8 @@ class _Track:
     missing: int = 0
     velocity: tuple[float, float] = (0.0, 0.0)
     hits: int = 1
+    histogram: np.ndarray | None = None
+    pose: PersonPose | None = None
 
     @property
     def centroid(self) -> tuple[int, int]:
@@ -152,7 +496,43 @@ def coalesce_person_detections(
     return kept
 
 
+def appearance_histogram(frame: np.ndarray | None, detection: Detection) -> np.ndarray | None:
+    """Hue/saturation histogram of the torso area: a simple clothing-colour cue."""
+    if frame is None:
+        return None
+    x, y, width, height, _ = detection
+    x1, x2 = max(0, int(x + width * 0.2)), min(frame.shape[1], int(x + width * 0.8))
+    y1, y2 = max(0, int(y + height * 0.15)), min(frame.shape[0], int(y + height * 0.6))
+    if x2 - x1 < 4 or y2 - y1 < 4:
+        return None
+    hsv = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    histogram = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
+    cv2.normalize(histogram, histogram, 1, 0, cv2.NORM_L1)
+    return histogram
+
+
+def _pose_distance(left: PersonPose | None, right: PersonPose | None, scale: float, min_score: float = 0.3) -> float | None:
+    if left is None or right is None or scale <= 0:
+        return None
+    pairs = [
+        (point, right.get(point.name, min_score))
+        for point in left.visible(min_score)
+    ]
+    matched = [(a, b) for a, b in pairs if b is not None]
+    if len(matched) < 4:
+        return None
+    return sum(math.dist((a.x, a.y), (b.x, b.y)) for a, b in matched) / len(matched) / scale
+
+
 class CentroidTracker:
+    """Keeps one Human ID per visitor.
+
+    Matching cost combines centroid distance (with a velocity-predicted position), box IoU,
+    box size change, joint positions and a torso colour histogram when available. Tracks
+    survive `max_missing` sampled frames without a detection so short occlusions behind a
+    fridge or shelf do not create new IDs.
+    """
+
     def __init__(
         self,
         max_distance: float = 90,
@@ -166,11 +546,22 @@ class CentroidTracker:
         self.min_confirmed = min_confirmed
         self._tracks: dict[int, _Track] = {}
         self._next_id = 1
+        self.assignments: dict[int, int] = {}
+        self.removed: list[int] = []
 
-    def update(self, detections: list[Detection]) -> dict[int, Detection]:
+    def update(
+        self,
+        detections: list[Detection],
+        poses: list[PersonPose | None] | None = None,
+        frame: np.ndarray | None = None,
+    ) -> dict[int, Detection]:
+        poses = poses if poses is not None else [None] * len(detections)
+        histograms = [appearance_histogram(frame, detection) for detection in detections]
         unmatched_tracks = set(self._tracks)
         unmatched_detections = set(range(len(detections)))
         visible: dict[int, Detection] = {}
+        self.assignments = {}
+        self.removed = []
         candidates: list[tuple[float, int, int]] = []
         for track_id, track in self._tracks.items():
             for index, detection in enumerate(detections):
@@ -193,10 +584,29 @@ class CentroidTracker:
                     math.dist(track.centroid, centroid),
                 )
                 iou = _box_iou(track.detection, detection)
-                if distance <= allowed_distance or iou >= 0.05:
-                    # Global candidate ordering avoids the track-iteration bias of a
-                    # per-track greedy match. IoU breaks close spatial ties.
-                    candidates.append((distance / allowed_distance - iou * 0.35, track_id, index))
+                if distance > allowed_distance and iou < 0.05:
+                    continue
+                old_area = max(1, old_width * old_height)
+                size_ratio = max(1, width * height) / old_area
+                size_change = abs(math.log(size_ratio))
+                if size_change > math.log(4) and iou < 0.05:
+                    continue
+                appearance = (
+                    float(cv2.compareHist(track.histogram, histograms[index], cv2.HISTCMP_BHATTACHARYYA))
+                    if track.histogram is not None and histograms[index] is not None
+                    else None
+                )
+                if appearance is not None and appearance > 0.75 and iou < 0.2:
+                    continue
+                cost = distance / allowed_distance - iou * 0.35 + min(1.0, size_change / math.log(3)) * 0.25
+                if appearance is not None:
+                    cost += appearance * 0.4
+                pose_distance = _pose_distance(track.pose, poses[index], person_scale)
+                if pose_distance is not None:
+                    cost += min(1.0, pose_distance) * 0.3
+                # Global candidate ordering avoids the track-iteration bias of a
+                # per-track greedy match.
+                candidates.append((cost, track_id, index))
 
         for _, track_id, index in sorted(candidates):
             if track_id not in unmatched_tracks or index not in unmatched_detections:
@@ -205,7 +615,8 @@ class CentroidTracker:
             old_x, old_y = track.centroid
             x, y, width, height, _ = detections[index]
             new_centroid = (x + width // 2, y + height // 2)
-            observed_velocity = (new_centroid[0] - old_x, new_centroid[1] - old_y)
+            steps = track.missing + 1
+            observed_velocity = ((new_centroid[0] - old_x) / steps, (new_centroid[1] - old_y) / steps)
             track.velocity = (
                 track.velocity[0] * 0.35 + observed_velocity[0] * 0.65,
                 track.velocity[1] * 0.35 + observed_velocity[1] * 0.65,
@@ -213,8 +624,17 @@ class CentroidTracker:
             track.detection = detections[index]
             track.missing = 0
             track.hits += 1
+            if histograms[index] is not None:
+                track.histogram = (
+                    histograms[index]
+                    if track.histogram is None
+                    else track.histogram * 0.7 + histograms[index] * 0.3
+                )
+            if poses[index] is not None:
+                track.pose = poses[index]
             unmatched_tracks.remove(track_id)
             unmatched_detections.remove(index)
+            self.assignments[track_id] = index
             if track.hits >= self.min_confirmed:
                 visible[track_id] = track.detection
 
@@ -223,15 +643,40 @@ class CentroidTracker:
             track.missing += 1
             if track.missing > self.max_missing:
                 del self._tracks[track_id]
+                self.removed.append(track_id)
 
         for index in sorted(unmatched_detections):
             track_id = self._next_id
             self._next_id += 1
-            track = _Track(detections[index])
+            track = _Track(detections[index], histogram=histograms[index], pose=poses[index])
             self._tracks[track_id] = track
+            self.assignments[track_id] = index
             if track.hits >= self.min_confirmed:
                 visible[track_id] = track.detection
         return visible
+
+    @property
+    def active_track_ids(self) -> tuple[int, ...]:
+        return tuple(self._tracks)
+
+    def retire(self, track_id: int) -> None:
+        """End a visit explicitly so a later detection cannot inherit its state."""
+        if self._tracks.pop(track_id, None) is not None and track_id not in self.removed:
+            self.removed.append(track_id)
+
+
+def associate_poses(
+    tracker: CentroidTracker,
+    visible: dict[int, Detection],
+    detection_poses: list[PersonPose | None],
+) -> dict[int, PersonPose]:
+    """A pose belongs to the detection it was estimated from, and that detection belongs to
+    exactly one track in the last tracker update; this is the joint-to-Human association."""
+    return {
+        track_id: pose
+        for track_id, index in tracker.assignments.items()
+        if track_id in visible and index < len(detection_poses) and (pose := detection_poses[index]) is not None
+    }
 
 
 @dataclass
@@ -239,6 +684,11 @@ class _PersonState:
     first_seen_seconds: float
     last_seen_seconds: float
     payment_event_id: str | None = None
+    payment_linked_at_seconds: float | None = None
+    last_position: tuple[int, int] | None = None
+    last_zone: str | None = None
+    lost: bool = False
+    visited_non_exit: bool = False
 
 
 def _format_duration(seconds: float) -> str:
@@ -246,43 +696,68 @@ def _format_duration(seconds: float) -> str:
     return f"{whole // 60:02}:{whole % 60:02}"
 
 
-def _draw_person_overlays(
-    frame: np.ndarray,
-    visible: dict[int, Detection],
-    people: dict[int, _PersonState],
-    at_seconds: float,
-) -> None:
-    for track_id, detection in visible.items():
-        x, y, width, height, _ = detection
-        state = people[track_id]
-        paid = state.payment_event_id is not None
-        color = (64, 196, 64) if paid else (0, 190, 255)
-        label = (
-            f"Human {track_id} | Payment {'O' if paid else '?'} | "
-            f"Dwell {_format_duration(at_seconds - state.first_seen_seconds)}"
+class PaymentLinker:
+    """Links an external kiosk payment event to exactly one person in the kiosk ROI."""
+
+    def __init__(self, kiosk: VideoZone) -> None:
+        self.kiosk = kiosk
+
+    def candidates(self, visible: dict[int, Detection]) -> tuple[int, ...]:
+        return tuple(
+            sorted(track_id for track_id, detection in visible.items() if self.kiosk.contains(_centroid(detection)))
         )
-        cv2.rectangle(frame, (x, y), (x + width, y + height), color, 3)
-        (text_width, text_height), baseline = cv2.getTextSize(
-            label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1
-        )
-        label_top = max(0, y - text_height - baseline - 8)
-        cv2.rectangle(
-            frame,
-            (x, label_top),
-            (min(frame.shape[1] - 1, x + text_width + 8), y),
-            color,
-            -1,
-        )
-        cv2.putText(
-            frame,
-            label,
-            (x + 4, max(text_height + 2, y - baseline - 4)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            (20, 20, 20),
-            1,
-            cv2.LINE_AA,
-        )
+
+    def link(
+        self,
+        notification: PaymentNotification,
+        visible: dict[int, Detection],
+        people: dict[int, _PersonState],
+        at_seconds: float,
+    ) -> PaymentLink:
+        candidates = self.candidates(visible)
+        if not candidates:
+            return PaymentLink(notification.event_id, notification.at_seconds, "no_candidate", None, ())
+        if len(candidates) > 1:
+            return PaymentLink(
+                notification.event_id, notification.at_seconds, "multiple_candidates", None, candidates
+            )
+        track_id = candidates[0]
+        person = people[track_id]
+        if person.payment_event_id is not None:
+            return PaymentLink(notification.event_id, notification.at_seconds, "already_paid", track_id, candidates)
+        person.payment_event_id = notification.event_id
+        person.payment_linked_at_seconds = at_seconds
+        return PaymentLink(notification.event_id, notification.at_seconds, "linked", track_id, candidates)
+
+
+def _summarize_person(
+    track_id: int,
+    state: _PersonState,
+    exit_zone: VideoZone | None,
+) -> PersonSummary:
+    paid = state.payment_event_id is not None
+    exited_at: float | None = None
+    if not state.lost:
+        exit_status = "present_at_end"
+    elif exit_zone is None or state.last_position is None or not exit_zone.contains(state.last_position):
+        # Lost somewhere inside the store (long occlusion): do not call it an exit.
+        exit_status = "tracking_lost"
+    else:
+        exit_status = "paid_exit" if paid else "payment_check_required"
+        exited_at = state.last_seen_seconds
+    return PersonSummary(
+        track_id,
+        state.first_seen_seconds,
+        state.last_seen_seconds,
+        max(0.0, state.last_seen_seconds - state.first_seen_seconds),
+        "paid" if paid else "unknown",
+        state.payment_event_id,
+        state.payment_linked_at_seconds,
+        exited_at,
+        exit_status,
+        state.last_position,
+        state.last_zone,
+    )
 
 
 @dataclass
@@ -435,6 +910,37 @@ class YoloXPersonDetector:
         return detections
 
 
+def door_open_event(alert, open_alert_seconds: float) -> BehaviorEvent:
+    observation = alert.observation
+    return BehaviorEvent(
+        "door_open_suspected",
+        observation.observed_at_seconds,
+        observation.confidence,
+        None,
+        (
+            f"{observation.appliance_label} {observation.door_id}의 보정 기준 대비 개방률 추정치가 "
+            f"{open_alert_seconds:g}초 이상 열림 상태라 문 상태 확인이 필요합니다."
+        ),
+        {
+            "applianceId": observation.appliance_id,
+            "applianceLabel": observation.appliance_label,
+            "applianceType": observation.appliance_type,
+            "doorId": observation.door_id,
+            "openPercentage": observation.open_percentage,
+            "doors": [
+                {
+                    "doorId": item.door_id,
+                    "state": item.state,
+                    "openPercentage": item.open_percentage,
+                    "confidence": item.confidence,
+                    "observedAtSeconds": item.observed_at_seconds,
+                }
+                for item in alert.doors
+            ],
+        },
+    )
+
+
 def analyze_video(
     source: str | Path,
     zones: list[VideoZone],
@@ -444,6 +950,11 @@ def analyze_video(
     annotated_output: str | Path | None = None,
     payment_notifications: list[PaymentNotification] | None = None,
     kiosk_zone: str | None = None,
+    behavior_config: BehaviorDetectionConfig | None = None,
+    pose_estimator: PoseEstimator | None = None,
+    appliances: ApplianceSetup | None = None,
+    max_missing: int = 24,
+    low_confidence: float = 0.35,
 ) -> AnalysisReport:
     if sample_every < 1:
         raise ValueError("sample_every must be positive")
@@ -457,20 +968,27 @@ def analyze_video(
         capture.release()
         raise ValueError("영상 FPS 정보를 읽을 수 없습니다.")
 
+    try:
+        notifications = sorted(payment_notifications or [], key=lambda item: item.at_seconds)
+        if notifications and not kiosk_zone:
+            raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
+        kiosk = _find_zone(zones, kiosk_zone, "키오스크")
+        exit_zone = _find_zone(zones, behavior_config.exit_zone if behavior_config else None, "출입구")
+        behavior_detector = BehaviorDetector(behavior_config, zones) if behavior_config else None
+    except ValueError:
+        capture.release()
+        raise
+    linker = PaymentLinker(kiosk) if kiosk is not None else None
+    min_keypoint_score = behavior_config.min_keypoint_score if behavior_config else 0.3
     object_detector = detector or HogPersonDetector()
-    tracker = CentroidTracker(min_confirmed=2)
+    tracker = CentroidTracker(min_confirmed=2, max_missing=max_missing)
     transitions = RoiTransitionDetector(zones, stable_frames)
+    monitor = ApplianceMonitor(appliances) if appliances is not None else None
     found: list[Transition] = []
+    behavior_events: list[BehaviorEvent] = []
+    links: list[PaymentLink] = []
     people: dict[int, _PersonState] = {}
-    notifications = sorted(payment_notifications or [], key=lambda item: item.at_seconds)
     notification_index = 0
-    if notifications and not kiosk_zone:
-        capture.release()
-        raise ValueError("결제 알림을 연결하려면 kiosk_zone이 필요합니다.")
-    kiosk = next((zone for zone in zones if zone.name == kiosk_zone), None)
-    if kiosk_zone and kiosk is None:
-        capture.release()
-        raise ValueError(f"키오스크 ROI를 찾을 수 없습니다: {kiosk_zone}")
 
     writer: cv2.VideoWriter | None = None
     if annotated_output is not None:
@@ -488,6 +1006,7 @@ def analyze_video(
     processed = 0
     frame_index = 0
     visible: dict[int, Detection] = {}
+    track_poses: dict[int, PersonPose] = {}
     try:
         while True:
             ok, frame = capture.read()
@@ -499,44 +1018,77 @@ def analyze_video(
                 detections = [
                     detection
                     for detection in object_detector.detect(frame)
-                    if any(
-                        zone.contains(
-                            (
-                                detection[0] + detection[2] // 2,
-                                detection[1] + detection[3] // 2,
-                            )
-                        )
-                        for zone in zones
-                    )
+                    if any(zone.contains(_centroid(detection)) for zone in zones)
                 ]
-                visible = tracker.update(detections)
+                detection_poses: list[PersonPose | None] = (
+                    pose_estimator.estimate(frame, detections) if pose_estimator and detections else [None] * len(detections)
+                )
+                visible = tracker.update(detections, detection_poses, frame)
+                track_poses = associate_poses(tracker, visible, detection_poses)
+                if exit_zone is not None:
+                    for track_id in tracker.active_track_ids:
+                        state = people.get(track_id)
+                        if (
+                            track_id not in visible
+                            and state is not None
+                            and state.visited_non_exit
+                            and state.last_position is not None
+                            and exit_zone.contains(state.last_position)
+                        ):
+                            # A disappearance from the configured exit closes this
+                            # visit immediately. General in-store occlusions still
+                            # retain the normal max_missing grace period.
+                            tracker.retire(track_id)
+                for track_id in tracker.removed:
+                    if track_id in people:
+                        people[track_id].lost = True
                 for track_id, detection in visible.items():
                     state = people.setdefault(track_id, _PersonState(at_seconds, at_seconds))
                     state.last_seen_seconds = at_seconds
-                    x, y, width, height, confidence = detection
-                    movement = transitions.observe(
-                        track_id,
-                        (x + width // 2, y + height // 2),
-                        at_seconds,
-                        confidence,
-                    )
+                    state.lost = False
+                    state.last_position = _centroid(detection)
+                    state.last_zone = transitions._zone_at(state.last_position)
+                    if exit_zone is not None and state.last_zone != exit_zone.name:
+                        state.visited_non_exit = True
+                    movement = transitions.observe(track_id, state.last_position, at_seconds, detection[4])
                     if movement is not None:
                         found.append(movement)
-                while notification_index < len(notifications) and notifications[notification_index].at_seconds <= at_seconds:
-                    notification = notifications[notification_index]
-                    eligible = [
-                        track_id
-                        for track_id, detection in visible.items()
-                        if kiosk is not None
-                        and kiosk.contains(
-                            (detection[0] + detection[2] // 2, detection[1] + detection[3] // 2)
-                        )
-                    ]
-                    if len(eligible) == 1:
-                        people[eligible[0]].payment_event_id = notification.event_id
+                newly_paid_track_ids: list[int] = []
+                while (
+                    notification_index < len(notifications)
+                    and notifications[notification_index].at_seconds <= at_seconds
+                ):
+                    if linker is not None:
+                        link = linker.link(notifications[notification_index], visible, people, at_seconds)
+                        links.append(link)
+                        if link.status == "linked" and link.track_id is not None:
+                            newly_paid_track_ids.append(link.track_id)
                     notification_index += 1
+                if behavior_detector is not None:
+                    behavior_events.extend(
+                        behavior_detector.observe(frame, visible, at_seconds, newly_paid_track_ids, track_poses)
+                    )
+                if monitor is not None:
+                    _, door_alerts = monitor.observe(frame, visible.values(), at_seconds)
+                    behavior_events.extend(
+                        door_open_event(alert, monitor.setup.open_alert_seconds) for alert in door_alerts
+                    )
             if writer is not None:
-                _draw_person_overlays(frame, visible, people, frame_index / fps)
+                now = frame_index / fps
+                if monitor is not None:
+                    draw_appliances(frame, monitor.setup.appliances, monitor.latest)
+                for track_id, detection in visible.items():
+                    state = people[track_id]
+                    draw_person(
+                        frame,
+                        track_id,
+                        detection,
+                        track_poses.get(track_id),
+                        state.payment_event_id is not None,
+                        now - state.first_seen_seconds,
+                        min_keypoint_score=min_keypoint_score,
+                        low_confidence=low_confidence,
+                    )
                 writer.write(frame)
             frame_index += 1
     finally:
@@ -544,18 +1096,32 @@ def analyze_video(
         if writer is not None:
             writer.release()
     duration = (total_frames or frame_index) / fps
+    # People who were not visible in the last sampled frame left the camera view before the
+    # video ended. With an exit ROI they count as exits only when last seen inside it.
+    for track_id, state in people.items():
+        if track_id not in visible and not state.lost:
+            if exit_zone is None or (state.last_position and exit_zone.contains(state.last_position)):
+                state.lost = True
     summaries = tuple(
-        PersonSummary(
-            track_id,
-            state.first_seen_seconds,
-            state.last_seen_seconds,
-            max(0.0, state.last_seen_seconds - state.first_seen_seconds),
-            "paid" if state.payment_event_id else "unknown",
-            state.payment_event_id,
-        )
-        for track_id, state in sorted(people.items())
+        _summarize_person(track_id, state, exit_zone) for track_id, state in sorted(people.items())
     )
-    return AnalysisReport(str(path), duration, processed, tuple(found), summaries)
+    if behavior_config is not None:
+        known = {(event.kind, event.track_id) for event in behavior_events if event.track_id is not None}
+        for event in classify_transition_events(found, summaries, behavior_config):
+            if (event.kind, event.track_id) not in known:
+                behavior_events.append(event)
+                known.add((event.kind, event.track_id))
+    behavior_events.sort(key=lambda event: event.at_seconds)
+    return AnalysisReport(
+        str(path),
+        duration,
+        processed,
+        tuple(found),
+        summaries,
+        tuple(behavior_events),
+        tuple(monitor.changes) if monitor is not None else (),
+        tuple(links),
+    )
 
 
 def probe_video(path: str | Path) -> VideoMetadata:
@@ -675,6 +1241,60 @@ def build_movement_event(
     return event
 
 
+def build_behavior_alert_event(
+    event_id: str,
+    camera_id: str,
+    behavior: BehaviorEvent,
+    occurred_at: str,
+) -> dict:
+    event = {
+        "eventId": event_id,
+        "type": "alert.behavior",
+        "occurredAt": occurred_at,
+        "cameraId": camera_id,
+        "category": behavior.kind,
+        "confidence": round(behavior.confidence, 4),
+        "reason": behavior.reason,
+        "personId": f"Human {behavior.track_id}" if behavior.track_id is not None else None,
+    }
+    for key, value in (behavior.details or {}).items():
+        if value is not None:
+            event[key] = value
+    return event
+
+
+def build_product_damage_event(
+    event_id: str,
+    camera_id: str,
+    behavior: BehaviorEvent,
+    occurred_at: str,
+) -> dict:
+    """`기물 파손 의심` reuses the existing alert.product_damage contract."""
+    return {
+        "eventId": event_id,
+        "type": "alert.product_damage",
+        "occurredAt": occurred_at,
+        "cameraId": camera_id,
+        "product": None,
+        "target": (behavior.details or {}).get("target", "property"),
+        "source": "analysis",
+        "confidence": round(behavior.confidence, 4),
+        "reason": behavior.reason,
+        "personId": f"Human {behavior.track_id}" if behavior.track_id is not None else None,
+    }
+
+
+def build_analysis_alert_event(
+    event_id: str,
+    camera_id: str,
+    behavior: BehaviorEvent,
+    occurred_at: str,
+) -> dict:
+    if behavior.kind == "product_damage":
+        return build_product_damage_event(event_id, camera_id, behavior, occurred_at)
+    return build_behavior_alert_event(event_id, camera_id, behavior, occurred_at)
+
+
 class KeeperClient:
     def __init__(self, base_url: str, device_key: str, device_id: str = "video-analyzer") -> None:
         self.base_url = base_url.rstrip("/")
@@ -722,17 +1342,64 @@ def load_zones(path: str | Path) -> list[VideoZone]:
 
 
 def load_payment_notifications(path: str | Path) -> list[PaymentNotification]:
+    """Kiosk payment events: {"eventId", "atSeconds"} or {"eventId", "occurredAt"}.
+
+    `occurredAt` (ISO 8601 with timezone) needs a top-level `videoStartedAt` so it can be
+    converted into seconds from the start of the recording.
+    """
     payload = json.loads(Path(path).read_text(encoding="utf-8"))
     notifications = payload.get("notifications") if isinstance(payload, dict) else payload
     if not isinstance(notifications, list):
         raise ValueError("결제 알림 JSON에는 notifications 배열이 필요합니다.")
-    result = [
-        PaymentNotification(str(item["eventId"]), float(item["atSeconds"]))
-        for item in notifications
-    ]
+    started = payload.get("videoStartedAt") if isinstance(payload, dict) else None
+    result: list[PaymentNotification] = []
+    for item in notifications:
+        if "atSeconds" in item:
+            at_seconds = float(item["atSeconds"])
+        elif "occurredAt" in item:
+            if not started:
+                raise ValueError("occurredAt을 쓰려면 videoStartedAt이 필요합니다.")
+            at_seconds = (
+                datetime.fromisoformat(str(item["occurredAt"])) - datetime.fromisoformat(str(started))
+            ).total_seconds()
+        else:
+            raise ValueError("결제 알림에는 atSeconds 또는 occurredAt이 필요합니다.")
+        result.append(PaymentNotification(str(item["eventId"]), at_seconds))
     if any(not item.event_id or item.at_seconds < 0 for item in result):
         raise ValueError("결제 알림의 eventId와 atSeconds를 확인하세요.")
     return result
+
+
+def load_behavior_config(path: str | Path) -> BehaviorDetectionConfig:
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("행동 감지 설정은 JSON 객체여야 합니다.")
+    allowed = {field.name for field in fields(BehaviorDetectionConfig)}
+    unknown = sorted(set(payload) - allowed)
+    if unknown:
+        raise ValueError(f"알 수 없는 행동 감지 설정: {', '.join(unknown)}")
+    try:
+        return BehaviorDetectionConfig(**payload)
+    except TypeError as error:
+        raise ValueError(f"행동 감지 설정을 확인하세요: {error}") from error
+
+
+def _send_with_clip(client, camera_id: str, source: Path, folder: Path, event: dict, at_seconds: float) -> dict:
+    client.send_event(event)
+    clip_path = extract_clip(source, folder / f"{event['eventId']}.mp4", at_seconds)
+    media = client.upload_clip(camera_id, clip_path)
+    duration = probe_video(clip_path).duration_seconds
+    client.send_event(
+        {
+            "eventId": f"{event['eventId']}-clip",
+            "type": "clip.ready",
+            "occurredAt": event["occurredAt"],
+            "alertEventId": event["eventId"],
+            "duration": f"{int(duration) // 60:02}:{int(round(duration)) % 60:02}",
+            "mediaId": media["id"],
+        }
+    )
+    return media
 
 
 def run_pipeline(
@@ -746,6 +1413,10 @@ def run_pipeline(
     payment_notifications: list[PaymentNotification] | None = None,
     kiosk_zone: str | None = None,
     detector: ObjectDetector | None = None,
+    behavior_config: BehaviorDetectionConfig | None = None,
+    pose_estimator: PoseEstimator | None = None,
+    appliances: ApplianceSetup | None = None,
+    max_missing: int = 24,
 ) -> dict:
     now = datetime.now().astimezone().isoformat()
     client.send_event(
@@ -760,6 +1431,7 @@ def run_pipeline(
         }
     )
     sent: list[dict] = []
+    sent_behaviors: list[dict] = []
     with tempfile.TemporaryDirectory(prefix="keeper-clips-") as folder:
         annotated_source = Path(folder) / "annotated.mp4"
         report = analyze_video(
@@ -770,11 +1442,14 @@ def run_pipeline(
             annotated_output=annotated_source,
             payment_notifications=payment_notifications,
             kiosk_zone=kiosk_zone,
+            behavior_config=behavior_config,
+            pose_estimator=pose_estimator,
+            appliances=appliances,
+            max_missing=max_missing,
         )
         people = {person.track_id: person for person in report.people}
         for transition in report.transitions:
             alert_id = f"analysis-{uuid4().hex}"
-            occurred_at = datetime.now().astimezone().isoformat()
             person = people.get(transition.track_id)
             event = build_movement_event(
                 alert_id,
@@ -782,29 +1457,25 @@ def run_pipeline(
                 transition.from_zone,
                 transition.to_zone,
                 transition.confidence,
-                occurred_at,
+                datetime.now().astimezone().isoformat(),
                 person_id=transition.track_id,
                 dwell_seconds=person.dwell_seconds if person else 0,
                 payment_event_id=person.payment_event_id if person else None,
             )
-            client.send_event(event)
-            clip_path = extract_clip(
-                annotated_source, Path(folder) / f"{alert_id}.mp4", transition.at_seconds
-            )
-            media = client.upload_clip(camera_id, clip_path)
-            duration = probe_video(clip_path).duration_seconds
-            client.send_event(
-                {
-                    "eventId": f"{alert_id}-clip",
-                    "type": "clip.ready",
-                    "occurredAt": occurred_at,
-                    "alertEventId": alert_id,
-                    "duration": f"{int(duration) // 60:02}:{int(round(duration)) % 60:02}",
-                    "mediaId": media["id"],
-                }
-            )
+            media = _send_with_clip(client, camera_id, annotated_source, Path(folder), event, transition.at_seconds)
             sent.append({"alertId": alert_id, "mediaId": media["id"], **asdict(transition)})
-    return {**asdict(report), "transitions": sent}
+        for behavior in report.behavior_events:
+            alert_id = f"analysis-{uuid4().hex}"
+            event = build_analysis_alert_event(
+                alert_id, camera_id, behavior, datetime.now().astimezone().isoformat()
+            )
+            media = _send_with_clip(client, camera_id, annotated_source, Path(folder), event, behavior.at_seconds)
+            sent_behaviors.append({"alertId": alert_id, "mediaId": media["id"], **asdict(behavior)})
+    return {
+        **asdict(report),
+        "transitions": sent,
+        "behavior_events": sent_behaviors,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -824,13 +1495,30 @@ def main(argv: list[str] | None = None) -> int:
         help="OpenCV Zoo YOLOX ONNX 모델 경로. 생략하면 내장 HOG를 사용합니다.",
     )
     parser.add_argument(
+        "--pose-model",
+        type=Path,
+        help="RTMPose SimCC ONNX 모델 경로(end2end.onnx). 생략하면 관절 없이 분석합니다.",
+    )
+    parser.add_argument(
+        "--appliances",
+        type=Path,
+        help="냉장고·냉동고 및 문별 ROI 보정 JSON",
+    )
+    parser.add_argument(
         "--payments",
         type=Path,
         help='결제 알림 JSON (예: {"notifications":[{"eventId":"pay-1","atSeconds":6.2}]})',
     )
     parser.add_argument("--kiosk-zone", help="결제 알림을 연결할 키오스크 앞 ROI 이름")
+    parser.add_argument(
+        "--behavior-config",
+        type=Path,
+        help="행동 감지 임계값과 ROI 이름을 담은 JSON",
+    )
+    parser.add_argument("--max-missing", type=int, default=24, help="ID를 유지할 최대 누락 샘플 수")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args(argv)
+    behavior = load_behavior_config(args.behavior_config) if args.behavior_config else None
     result = run_pipeline(
         args.video,
         load_zones(args.roi),
@@ -842,6 +1530,15 @@ def main(argv: list[str] | None = None) -> int:
         load_payment_notifications(args.payments) if args.payments else None,
         args.kiosk_zone,
         YoloXPersonDetector(args.model) if args.model else None,
+        behavior,
+        RtmPoseEstimator(
+            args.pose_model,
+            min_keypoint_score=behavior.min_keypoint_score if behavior else 0.3,
+        )
+        if args.pose_model
+        else None,
+        load_appliance_setup(args.appliances) if args.appliances else None,
+        args.max_missing,
     )
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     if args.report:

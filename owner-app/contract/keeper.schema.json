@@ -13,6 +13,63 @@
     "Tone": { "enum": ["red", "orange", "green", "blue"] },
     "CameraStatus": { "enum": ["connected", "disconnected"] },
     "InquiryStatus": { "enum": ["forwarded", "ai_resolved"] },
+    "BehaviorCategory": {
+      "enum": [
+        "theft_suspected",
+        "camera_tampering",
+        "person_lying",
+        "door_open_suspected",
+        "entrance_exit",
+        "payment_confirmed"
+      ]
+    },
+    "ApplianceType": { "enum": ["display_fridge", "freezer", "ice_cream_freezer"] },
+    "DoorStateSnapshot": {
+      "description": "보정된 닫힘 기준 대비 문 개방률 추정치. 물리적인 문 각도가 아니다",
+      "type": "object",
+      "required": ["doorId", "state", "openPercentage", "confidence", "observedAtSeconds"],
+      "properties": {
+        "doorId": { "$ref": "#/$defs/Id" },
+        "state": { "enum": ["open", "closed", "unknown"] },
+        "openPercentage": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "observedAtSeconds": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "BehaviorDetails": {
+      "description": "영상 분석이 덧붙이는 선택 필드. 퇴장 요약과 냉장고 문 상태",
+      "type": "object",
+      "properties": {
+        "detectionBasis": { "enum": ["pose", "box_fallback"] },
+        "enteredAtSeconds": { "type": "number", "minimum": 0 },
+        "exitedAtSeconds": { "type": "number", "minimum": 0 },
+        "dwellSeconds": { "type": "number", "minimum": 0 },
+        "lastPosition": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        "lastZone": { "type": "string", "maxLength": 100 },
+        "paymentStatus": { "enum": ["paid", "unknown"] },
+        "paymentEventId": { "$ref": "#/$defs/Id" },
+        "paymentLinkedAtSeconds": { "type": "number", "minimum": 0 },
+        "exitStatus": { "enum": ["paid_exit", "payment_check_required"] },
+        "applianceId": { "$ref": "#/$defs/Id" },
+        "applianceLabel": { "type": "string", "maxLength": 100 },
+        "applianceType": { "$ref": "#/$defs/ApplianceType" },
+        "doorId": { "$ref": "#/$defs/Id" },
+        "openPercentage": { "type": "number", "minimum": 0, "maximum": 100 },
+        "doors": { "type": "array", "items": { "$ref": "#/$defs/DoorStateSnapshot" }, "maxItems": 20 }
+      }
+    },
+    "ProductDamageDetails": {
+      "description": "target=property는 기물 파손 의심. 영상만으로 파손을 확정하지 않는다",
+      "type": "object",
+      "properties": {
+        "target": { "enum": ["product", "property"] },
+        "source": { "enum": ["manual", "analysis"] },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "personId": { "type": "string", "maxLength": 100 }
+      }
+    },
 
     "StoreFaq": {
       "type": "object",
@@ -86,7 +143,7 @@
       "required": ["id", "kind", "label", "tone", "title", "occurredAt", "cameraId", "confirmed", "resolution"],
       "properties": {
         "id": { "$ref": "#/$defs/Id" },
-        "kind": { "enum": ["movement", "duration", "product"] },
+        "kind": { "enum": ["movement", "duration", "product", "behavior"] },
         "label": { "type": "string" },
         "tone": { "$ref": "#/$defs/Tone" },
         "title": { "type": "string" },
@@ -128,9 +185,21 @@
         },
         {
           "required": ["product"],
+          "$ref": "#/$defs/ProductDamageDetails",
           "properties": {
             "kind": { "const": "product" },
             "product": { "type": ["string", "null"] }
+          }
+        },
+        {
+          "required": ["category", "confidence", "reason", "personId"],
+          "$ref": "#/$defs/BehaviorDetails",
+          "properties": {
+            "kind": { "const": "behavior" },
+            "category": { "$ref": "#/$defs/BehaviorCategory" },
+            "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+            "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+            "personId": { "type": ["string", "null"], "maxLength": 100 }
           }
         }
       ],
@@ -278,7 +347,53 @@
         "type": { "const": "alert.product_damage" },
         "occurredAt": { "$ref": "#/$defs/DateTime" },
         "cameraId": { "$ref": "#/$defs/Id" },
-        "product": { "type": ["string", "null"] }
+        "product": { "type": ["string", "null"] },
+        "target": { "enum": ["product", "property", null] },
+        "source": { "enum": ["manual", "analysis", null] },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "reason": { "type": ["string", "null"], "maxLength": 500 },
+        "personId": { "type": ["string", "null"], "maxLength": 100 }
+      },
+      "additionalProperties": false
+    },
+    "BehaviorAlertEvent": {
+      "type": "object",
+      "required": ["eventId", "type", "occurredAt", "cameraId", "category", "confidence", "reason"],
+      "properties": {
+        "eventId": { "$ref": "#/$defs/Id" },
+        "type": { "const": "alert.behavior" },
+        "occurredAt": { "$ref": "#/$defs/DateTime" },
+        "cameraId": { "$ref": "#/$defs/Id" },
+        "category": { "$ref": "#/$defs/BehaviorCategory" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "personId": { "type": ["string", "null"], "maxLength": 100 },
+        "detectionBasis": { "enum": ["pose", "box_fallback", null] },
+        "enteredAtSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "exitedAtSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "dwellSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "lastPosition": {
+          "oneOf": [
+            { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+            { "type": "null" }
+          ]
+        },
+        "lastZone": { "type": ["string", "null"], "maxLength": 100 },
+        "paymentStatus": { "enum": ["paid", "unknown", null] },
+        "paymentEventId": { "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "paymentLinkedAtSeconds": { "type": ["number", "null"], "minimum": 0 },
+        "exitStatus": { "enum": ["paid_exit", "payment_check_required", null] },
+        "applianceId": { "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "applianceLabel": { "type": ["string", "null"], "maxLength": 100 },
+        "applianceType": { "enum": ["display_fridge", "freezer", "ice_cream_freezer", null] },
+        "doorId": { "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "openPercentage": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "doors": {
+          "oneOf": [
+            { "type": "array", "items": { "$ref": "#/$defs/DoorStateSnapshot" }, "maxItems": 20 },
+            { "type": "null" }
+          ]
+        }
       },
       "additionalProperties": false
     },
@@ -334,6 +449,7 @@
         { "$ref": "#/$defs/DoorOpenEvent" },
         { "$ref": "#/$defs/DoorClosedEvent" },
         { "$ref": "#/$defs/ProductDamageEvent" },
+        { "$ref": "#/$defs/BehaviorAlertEvent" },
         { "$ref": "#/$defs/ClipReadyEvent" },
         { "$ref": "#/$defs/InquiryCreatedEvent" },
         { "$ref": "#/$defs/CameraStatusEvent" }

@@ -39,6 +39,65 @@
     "product": null
   },
   {
+    "eventId": "example-behavior-1",
+    "type": "alert.behavior",
+    "occurredAt": "2026-10-23T10:35:00+09:00",
+    "cameraId": "cam-01",
+    "category": "person_lying",
+    "confidence": 0.86,
+    "reason": "관절 기반 몸통 기울기와 자세가 지속돼 쓰러짐·눕기 의심입니다. 영상 확인 필요.",
+    "personId": "Human 2",
+    "detectionBasis": "pose"
+  },
+  {
+    "eventId": "example-property-damage-1",
+    "type": "alert.product_damage",
+    "occurredAt": "2026-10-23T10:36:00+09:00",
+    "cameraId": "cam-01",
+    "product": null,
+    "target": "property",
+    "source": "analysis",
+    "confidence": 0.62,
+    "reason": "기물 파손 가능성이 감지되어 영상 확인이 필요합니다.",
+    "personId": "Human 1"
+  },
+  {
+    "eventId": "example-exit-1",
+    "type": "alert.behavior",
+    "occurredAt": "2026-10-23T10:37:00+09:00",
+    "cameraId": "cam-01",
+    "category": "entrance_exit",
+    "confidence": 0.7,
+    "reason": "연결된 결제 이벤트 없이 퇴장했습니다. 결제 확인 필요(미결제 의심) — 영상만으로 절도를 확정하지 않습니다.",
+    "personId": "Human 3",
+    "enteredAtSeconds": 2.0,
+    "exitedAtSeconds": 41.5,
+    "dwellSeconds": 39.5,
+    "lastPosition": [880, 1010],
+    "lastZone": "출입구",
+    "paymentStatus": "unknown",
+    "exitStatus": "payment_check_required"
+  },
+  {
+    "eventId": "example-door-state-1",
+    "type": "alert.behavior",
+    "occurredAt": "2026-10-23T10:38:00+09:00",
+    "cameraId": "cam-01",
+    "category": "door_open_suspected",
+    "confidence": 0.81,
+    "reason": "음료 냉장고 door-01의 보정 기준 대비 개방률 추정치가 10초 이상 열림 상태라 문 상태 확인이 필요합니다.",
+    "personId": null,
+    "applianceId": "fridge-01",
+    "applianceLabel": "음료 냉장고",
+    "applianceType": "display_fridge",
+    "doorId": "door-01",
+    "openPercentage": 68.0,
+    "doors": [
+      { "doorId": "door-01", "state": "open", "openPercentage": 68.0, "confidence": 0.81, "observedAtSeconds": 24.0 },
+      { "doorId": "door-02", "state": "closed", "openPercentage": 4.2, "confidence": 0.92, "observedAtSeconds": 24.0 }
+    ]
+  },
+  {
     "eventId": "example-clip-1",
     "type": "clip.ready",
     "occurredAt": "2026-10-23T14:09:00+09:00",

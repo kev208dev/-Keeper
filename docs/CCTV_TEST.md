@@ -4,7 +4,51 @@
 
 서버는 MP4, MOV, M4V, WebM 등록과 인증된 재생을 지원합니다. 분석 CLI는 OpenCV가 읽을 수 있는 로컬 영상 파일을 샘플링하고, 사람 탐지 → 확인 프레임·크기 보정 추적 → ROI 안정 전환 → ffmpeg 실제 클립 생성 → API 등록 순서로 처리합니다. 실제 CCTV에는 OpenCV Zoo YOLOX를 권장하며, 모델을 지정하지 않으면 가벼운 내장 HOG로 대체합니다.
 
-이 파이프라인은 사람 이동과 영상 근거를 제공할 뿐 결제나 절도를 판정하지 않습니다. 상품 훼손·냉장고 문 상태도 전용 모델/상태 입력이 없으면 자동 확정하지 않습니다.
+이 파이프라인은 사람 이동과 영상 근거를 제공할 뿐 결제나 절도를 판정하지 않습니다. 모든 이벤트는 `영상 확인 필요` 요청이며 확정 판정이 아닙니다.
+
+## 역할 분리
+
+| 구성 | 역할 |
+| --- | --- |
+| OpenCV | 영상 입출력, 프레임 처리, 좌표 변환, 박스·관절·연결선·문 ROI·라벨 그리기, 분석 영상 생성 |
+| YOLOX (OpenCV Zoo, `--model`) | 사람 박스만 검출. 관절은 출력하지 않음 |
+| RTMPose (`--pose-model`) | YOLOX 박스마다 COCO 17 관절 추출(top-down). 관절은 그 박스가 매칭된 Human ID에만 연결 |
+| `CentroidTracker` | Human ID, 체류 시간, 결제 상태를 입장부터 퇴장까지 유지 |
+
+Pose 모델이 없으면 관절 없이 분석하며 가짜 관절을 만들지 않습니다. 쓰러짐·눕기는 관절이 있으면 몸통 축 각도·좌우 어깨/골반 높이 차·관절 수직 분포(선택: 바닥 ROI)를 조합하고, 관절을 얻지 못한 사람만 박스 비율을 낮은 신뢰도(최대 0.5) fallback으로 씁니다. 단일 프레임으로는 확정하지 않습니다(`lying_seconds`, `lying_min_observations`).
+
+## Pose 모델 (RTMPose)
+
+- 출처: OpenMMLab MMPose RTMPose `rtmpose-m_simcc-body7_pt-body7_420e-256x192` (기본) / `rtmpose-t_...` (경량), `download.openmmlab.com`의 `onnx_sdk` 배포 ZIP
+- 라이선스: MMPose 코드·가중치 Apache-2.0. body7 학습 데이터(COCO, AIC, CrowdPose, MPII 등)의 이용 조건은 상용 배포 전에 별도 검토
+- 입력: `1x3x256x192` float32, 박스를 1.25배 패딩·종횡비 3:4로 맞춘 affine crop, RGB, mean `[123.675,116.28,103.53]` / std `[58.395,57.12,57.375]`
+- 출력: `simcc_x (1,17,384)`, `simcc_y (1,17,512)`, split ratio 2. argmax/2로 crop 좌표를 얻고 crop→원본 역변환. 점수는 두 축 최댓값 중 작은 값
+- 후처리: 점수 `min_keypoint_score`(기본 0.3) 미만 관절은 표시·판단에서 제외. 확신 관절의 60% 이상이 자기 박스 밖이면 이웃 사람 관절로 보고 버림
+- 실행: `onnxruntime`(CPU) 우선, 없으면 OpenCV DNN. 모델은 Git 밖 `.demo/models/rtmpose-m/end2end.onnx`
+
+```bash
+./scripts/download-pose-model.sh      # rtmpose-m, 압축 약 51MB
+./scripts/download-pose-model.sh t    # rtmpose-t, 압축 약 13MB
+pip install -r owner-app/server/requirements-analysis.txt
+```
+
+## 냉장고·냉동고 문 상태
+
+COCO YOLOX는 냉장고 문을 검출하지 못하므로 카메라별 보정 파일(`--appliances`)을 씁니다. 기기 전체 ROI와 문·뚜껑별 ROI(`[x1,y1,x2,y2]`), 닫힘 기준(`closedReference` 이미지 또는 `closedReferenceAtSeconds`), 완전 개방 기준(`fullyOpenScore`), 열림/닫힘 임계값(히스테리시스), 사람 가림 비율(`occlusionRatio`)을 지정합니다. 예시는 `demo/store-event-detection/03-door-appliances.json`입니다.
+
+개방률은 닫힘 기준 대비 밝기·에지 변화의 이동 평균을 `fullyOpenScore`로 정규화한 **보정 기준 대비 추정치**이며 물리적인 문 각도가 아닙니다. 사람 박스가 문 ROI를 `occlusionRatio` 이상 가리면 `판단 불가`입니다.
+
+이 기능은 카메라와 기기 위치가 고정된 CCTV 전용입니다. 손으로 촬영했거나 줌·팬·흔들림이 있는
+영상에서는 닫힌 문도 열림으로 오인할 수 있으므로 결과를 폐기하고, 실제 설치 위치에서 닫힘 기준과
+ROI를 다시 보정해야 합니다.
+
+## 결제 연결
+
+결제 여부는 영상에서 추정하지 않습니다. `--payments`의 외부 키오스크 이벤트(`eventId` + `atSeconds`, 또는 `occurredAt` + 최상위 `videoStartedAt`) 시점에 `--kiosk-zone` ROI 안의 추적 대상이 정확히 한 명일 때만 연결하고, 후보가 없거나 여러 명이면 연결하지 않습니다(`payment_links`에 사유 기록). 연결된 사람은 퇴장까지 초록색이고, 출입구 ROI에서 사라지면 `결제 완료 후 퇴장` 또는 `결제 확인 필요`로 보고합니다.
+
+## CCTV 훼손·가림
+
+화면 전체 변화와 사람 검출 단절만으로는 잘못 촬영된 영상과 실제 훼손을 구분할 수 없어 자동 감지는 기본 비활성화입니다(`camera_tampering_enabled: false`). 이벤트 계약은 다른 연동을 위해 유지합니다.
 
 ## ROI 파일
 
@@ -59,6 +103,8 @@ cd owner-app/server
 
 - `opencv-python-headless`: Apache-2.0
 - OpenCV Zoo YOLOX-S 모델과 참조 구현: Apache-2.0
+- RTMPose(MMPose) ONNX 모델: Apache-2.0 (학습 데이터 조건 별도 확인)
+- `onnxruntime`: MIT, `Pillow`: MIT-CMU(HPND) — `requirements-analysis.txt`
 - 현재 Homebrew `ffmpeg` formula: GPL-3.0-or-later(포함 codec에 따라 배포 조건 확인 필요)
 - 실제 매장 CCTV 영상: 저장소에 커밋하지 않고 촬영·사용 권한을 확인
 

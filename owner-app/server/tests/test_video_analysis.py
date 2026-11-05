@@ -38,6 +38,18 @@ def write_moving_video(path: Path, seconds: int = 4, fps: int = 10) -> None:
     writer.release()
 
 
+def write_lying_video(path: Path, seconds: int = 5, fps: int = 10) -> None:
+    writer = cv2.VideoWriter(
+        str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (160, 120)
+    )
+    assert writer.isOpened()
+    for _ in range(seconds * fps):
+        frame = np.zeros((120, 160, 3), dtype=np.uint8)
+        cv2.rectangle(frame, (30, 50), (130, 80), (255, 255, 255), -1)
+        writer.write(frame)
+    writer.release()
+
+
 class BrightRectangleDetector:
     def detect(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
@@ -274,6 +286,266 @@ def test_analysis_event_reports_confirmed_payment_for_tracked_person():
     assert event["dwellSeconds"] == pytest.approx(13.6)
     assert event["paymentEventId"] == "pay-1"
     assert event["unpaid"] is False
+
+
+def test_behavior_event_builds_review_required_server_payload():
+    behavior = video_analysis.BehaviorEvent(
+        "person_lying",
+        12.0,
+        0.86,
+        2,
+        "가로형 사람 박스가 지속됐습니다.",
+    )
+
+    event = video_analysis.build_behavior_alert_event(
+        "behavior-1",
+        "cam-01",
+        behavior,
+        "2026-11-04T12:00:00+09:00",
+    )
+
+    assert event == {
+        "eventId": "behavior-1",
+        "type": "alert.behavior",
+        "occurredAt": "2026-11-04T12:00:00+09:00",
+        "cameraId": "cam-01",
+        "category": "person_lying",
+        "confidence": 0.86,
+        "reason": "가로형 사람 박스가 지속됐습니다.",
+        "personId": "Human 2",
+    }
+
+
+def test_behavior_detector_does_not_flag_camera_tampering_by_default():
+    detector = video_analysis.BehaviorDetector(
+        video_analysis.BehaviorDetectionConfig(
+            camera_motion_threshold=20,
+            camera_motion_seconds=2,
+        )
+    )
+    dark = np.zeros((120, 160, 3), dtype=np.uint8)
+    light = np.full((120, 160, 3), 255, dtype=np.uint8)
+
+    events = []
+    for at_seconds, frame in enumerate((dark, light, dark, light)):
+        events.extend(detector.observe(frame, {}, float(at_seconds), []))
+
+    assert events == []
+
+
+def test_behavior_detector_flags_only_sustained_lying_posture():
+    detector = video_analysis.BehaviorDetector(
+        video_analysis.BehaviorDetectionConfig(
+            lying_aspect_ratio=1.2,
+            lying_seconds=3,
+        )
+    )
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    horizontal = {1: (20, 40, 80, 30, 0.9)}
+
+    events = []
+    for at_seconds in range(5):
+        events.extend(detector.observe(frame, horizontal, float(at_seconds), []))
+
+    assert [event.kind for event in events] == ["person_lying"]
+    assert events[0].track_id == 1
+    assert events[0].at_seconds == pytest.approx(3.0)
+
+
+def test_behavior_detector_flags_sustained_door_zone_interaction():
+    door_zone = VideoZone("냉동고", ((80, 0), (159, 0), (159, 119), (80, 119)))
+    detector = video_analysis.BehaviorDetector(
+        video_analysis.BehaviorDetectionConfig(
+            door_zone="냉동고",
+            door_interaction_seconds=3,
+        ),
+        [door_zone],
+    )
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    at_door = {1: (100, 20, 30, 70, 0.85)}
+
+    events = []
+    for at_seconds in range(5):
+        events.extend(detector.observe(frame, at_door, float(at_seconds), []))
+
+    assert [event.kind for event in events] == ["door_open_suspected"]
+    assert events[0].track_id == 1
+    assert events[0].at_seconds == pytest.approx(3.0)
+
+
+def test_behavior_detector_emits_one_lying_alert_for_one_scene():
+    detector = video_analysis.BehaviorDetector(
+        video_analysis.BehaviorDetectionConfig(
+            lying_aspect_ratio=1.2,
+            lying_seconds=2,
+        )
+    )
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    two_horizontal_people = {
+        1: (5, 20, 60, 25, 0.9),
+        2: (85, 60, 60, 25, 0.88),
+    }
+
+    events = []
+    for at_seconds in range(4):
+        events.extend(detector.observe(frame, two_horizontal_people, float(at_seconds), []))
+
+    assert [event.kind for event in events] == ["person_lying"]
+
+
+def test_shelf_exit_without_payment_is_a_payment_check_not_theft():
+    config = video_analysis.BehaviorDetectionConfig(
+        shelf_zone="진열대",
+        exit_zone="출입구",
+    )
+    transition = video_analysis.Transition(1, "진열대", "출입구", 12.0, 0.82)
+    person = video_analysis.PersonSummary(
+        1, 0.0, 14.0, 14.0, "unknown", None, exited_at_seconds=14.0, exit_status="payment_check_required"
+    )
+
+    events = video_analysis.classify_transition_events([transition], [person], config)
+
+    assert [event.kind for event in events] == ["entrance_exit"]
+    assert events[0].details["paymentStatus"] == "unknown"
+    assert all(event.track_id == 1 for event in events)
+
+
+def test_paid_exit_reports_payment_and_exit():
+    config = video_analysis.BehaviorDetectionConfig(
+        shelf_zone="진열대",
+        exit_zone="출입구",
+    )
+    transition = video_analysis.Transition(1, "진열대", "출입구", 12.0, 0.82)
+    person = video_analysis.PersonSummary(
+        1, 0.0, 14.0, 14.0, "paid", "pay-1", 6.0, 14.0, "paid_exit", (300, 90), "출입구"
+    )
+
+    events = video_analysis.classify_transition_events([transition], [person], config)
+
+    assert [event.kind for event in events] == ["payment_confirmed", "entrance_exit"]
+    assert events[0].at_seconds == 6.0
+    assert events[1].details == {
+        "personId": "Human 1",
+        "enteredAtSeconds": 0.0,
+        "exitedAtSeconds": 14.0,
+        "dwellSeconds": 14.0,
+        "lastPosition": [300, 90],
+        "lastZone": "출입구",
+        "paymentStatus": "paid",
+        "paymentEventId": "pay-1",
+        "paymentLinkedAtSeconds": 6.0,
+        "exitStatus": "paid_exit",
+    }
+
+
+def test_analyze_video_includes_behavior_events_in_report(tmp_path: Path):
+    source = tmp_path / "lying.mp4"
+    write_lying_video(source)
+
+    report = analyze_video(
+        source,
+        [VideoZone("매장", ((0, 0), (159, 0), (159, 119), (0, 119)))],
+        detector=BrightRectangleDetector(),
+        sample_every=10,
+        behavior_config=video_analysis.BehaviorDetectionConfig(
+            lying_aspect_ratio=1.2,
+            lying_seconds=3,
+        ),
+    )
+
+    assert [event.kind for event in report.behavior_events] == ["person_lying"]
+
+
+def test_analyze_video_classifies_transition_and_payment_events(tmp_path: Path):
+    source = tmp_path / "moving.mp4"
+    write_moving_video(source)
+
+    report = analyze_video(
+        source,
+        zones(),
+        detector=BrightRectangleDetector(),
+        sample_every=2,
+        stable_frames=2,
+        payment_notifications=[PaymentNotification("pay-1", 2.5)],
+        kiosk_zone="출입구",
+        behavior_config=video_analysis.BehaviorDetectionConfig(
+            shelf_zone="진열대",
+            exit_zone="출입구",
+        ),
+    )
+
+    # The rectangle stays in the exit ROI until the video ends, so no exit is reported yet.
+    assert {event.kind for event in report.behavior_events} == {"payment_confirmed"}
+    assert report.people[0].exit_status == "present_at_end"
+    payment = next(event for event in report.behavior_events if event.kind == "payment_confirmed")
+    assert payment.at_seconds == pytest.approx(2.6, abs=0.25)
+
+
+def test_run_pipeline_sends_behavior_alert_with_video_clip(tmp_path: Path):
+    source = tmp_path / "lying.mp4"
+    write_lying_video(source)
+
+    class RecordingClient:
+        def __init__(self):
+            self.events = []
+            self.uploads = []
+
+        def send_event(self, event):
+            self.events.append(event)
+            return {"status": "accepted"}
+
+        def upload_clip(self, camera_id, path):
+            self.uploads.append((camera_id, path.read_bytes()))
+            return {"id": "media-1"}
+
+    client = RecordingClient()
+
+    result = video_analysis.run_pipeline(
+        source,
+        [VideoZone("매장", ((0, 0), (159, 0), (159, 119), (0, 119)))],
+        client,
+        "cam-01",
+        "카메라 01",
+        "매장",
+        10,
+        detector=BrightRectangleDetector(),
+        behavior_config=video_analysis.BehaviorDetectionConfig(
+            lying_aspect_ratio=1.2,
+            lying_seconds=3,
+        ),
+    )
+
+    assert [event["type"] for event in client.events] == [
+        "camera.status",
+        "alert.behavior",
+        "clip.ready",
+    ]
+    assert client.events[1]["category"] == "person_lying"
+    assert client.events[2]["mediaId"] == "media-1"
+    assert client.uploads[0][1]
+    assert result["behavior_events"][0]["kind"] == "person_lying"
+
+
+def test_load_behavior_config_rejects_unknown_options(tmp_path: Path):
+    config = tmp_path / "behavior.json"
+    config.write_text('{"lying_seconds": 3, "unknown": true}', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="unknown"):
+        video_analysis.load_behavior_config(config)
+
+
+def test_load_behavior_config_reads_demo_thresholds(tmp_path: Path):
+    config = tmp_path / "behavior.json"
+    config.write_text(
+        '{"door_zone":"냉동고","door_interaction_seconds":8,"exit_zone":"출입구"}',
+        encoding="utf-8",
+    )
+
+    loaded = video_analysis.load_behavior_config(config)
+
+    assert loaded.door_zone == "냉동고"
+    assert loaded.door_interaction_seconds == 8
+    assert loaded.exit_zone == "출입구"
 
 
 def test_ffmpeg_extracts_bounded_real_clip(tmp_path: Path):

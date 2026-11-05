@@ -6,6 +6,7 @@ from uuid import uuid4
 from . import security
 from .db import transaction
 from .schemas import (
+    BehaviorAlertEvent,
     CameraStatusEvent,
     ClipReadyEvent,
     DoorClosedEvent,
@@ -36,6 +37,48 @@ ALERT_PRESENTATION = {
     "duration": {"label": "주의 행동 감지", "tone": "orange", "title": "냉장고 문 장시간 개방"},
     "product": {"label": "이상 행동 감지", "tone": "green", "title": "상품 훼손 의심"},
 }
+
+BEHAVIOR_PRESENTATION = {
+    "theft_suspected": {"label": "이상 행동 감지", "tone": "red", "title": "도난 의심"},
+    "camera_tampering": {"label": "이상 행동 감지", "tone": "red", "title": "CCTV 훼손·가림 의심"},
+    "person_lying": {"label": "이상 행동 감지", "tone": "red", "title": "쓰러짐·눕기 의심"},
+    "door_open_suspected": {"label": "주의 행동 감지", "tone": "orange", "title": "냉장·냉동고 문 열림 의심"},
+    "entrance_exit": {"label": "영상 행동 감지", "tone": "blue", "title": "출입구 이동 감지"},
+    "payment_confirmed": {"label": "결제 확인", "tone": "green", "title": "키오스크 결제 연결"},
+}
+
+PROPERTY_DAMAGE_PRESENTATION = {"label": "이상 행동 감지", "tone": "orange", "title": "기물 파손 의심"}
+
+EXIT_PRESENTATION = {
+    "paid_exit": {"label": "결제 확인", "tone": "green", "title": "결제 완료 후 퇴장"},
+    "payment_check_required": {"label": "주의 행동 감지", "tone": "orange", "title": "결제 확인 필요"},
+}
+
+PRODUCT_DAMAGE_OPTIONAL_FIELDS = ("target", "source", "confidence", "reason", "personId")
+BEHAVIOR_OPTIONAL_FIELDS = (
+    "detectionBasis",
+    "enteredAtSeconds",
+    "exitedAtSeconds",
+    "dwellSeconds",
+    "lastPosition",
+    "lastZone",
+    "paymentStatus",
+    "paymentEventId",
+    "paymentLinkedAtSeconds",
+    "exitStatus",
+    "applianceId",
+    "applianceLabel",
+    "applianceType",
+    "doorId",
+    "openPercentage",
+    "doors",
+)
+
+
+def _present_optional(event, names: tuple[str, ...]) -> dict:
+    """Store only fields the device actually sent so older alerts keep their exact shape."""
+    values = event.model_dump(include=set(names))
+    return {name: values[name] for name in names if values.get(name) is not None}
 
 
 class UnknownAlert(Exception):
@@ -242,7 +285,27 @@ def _apply_event(conn, store_id: str, event) -> None:
             }
             _insert_alert(conn, store_id, event, "duration", details)
         case ProductDamageEvent():
-            _insert_alert(conn, store_id, event, "product", {"product": event.product})
+            _insert_alert(
+                conn,
+                store_id,
+                event,
+                "product",
+                {"product": event.product, **_present_optional(event, PRODUCT_DAMAGE_OPTIONAL_FIELDS)},
+            )
+        case BehaviorAlertEvent():
+            _insert_alert(
+                conn,
+                store_id,
+                event,
+                "behavior",
+                {
+                    "category": event.category,
+                    "confidence": event.confidence,
+                    "reason": event.reason,
+                    "personId": event.personId,
+                    **_present_optional(event, BEHAVIOR_OPTIONAL_FIELDS),
+                },
+            )
         case DoorClosedEvent():
             alert = _require_alert(conn, store_id, event.alertEventId)
             details = json.loads(alert["details"]) | {"closedAt": event.occurredAt.isoformat()}
@@ -302,15 +365,25 @@ def ingest_event(conn: sqlite3.Connection, store_id: str, event) -> bool:
 
 
 def _alert_view(row: sqlite3.Row) -> dict:
+    details = json.loads(row["details"])
+    if row["kind"] == "behavior":
+        presentation = EXIT_PRESENTATION.get(
+            details.get("exitStatus") if details["category"] == "entrance_exit" else None,
+            BEHAVIOR_PRESENTATION[details["category"]],
+        )
+    elif row["kind"] == "product" and details.get("target") == "property":
+        presentation = PROPERTY_DAMAGE_PRESENTATION
+    else:
+        presentation = ALERT_PRESENTATION[row["kind"]]
     return {
         "id": row["id"],
         "kind": row["kind"],
-        **ALERT_PRESENTATION[row["kind"]],
+        **presentation,
         "occurredAt": row["occurred_at"],
         "cameraId": row["camera_id"],
         "confirmed": bool(row["confirmed"]),
         "resolution": row["resolution"],
-        **json.loads(row["details"]),
+        **details,
     }
 
 

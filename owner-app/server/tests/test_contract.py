@@ -71,7 +71,7 @@ def test_dashboard_response_matches_the_schema(schema, example_events, store):
     dashboard = store.dashboard(headers, since="2026-10-01T00:00:00+09:00")
 
     validator_for(schema, "Dashboard").validate(dashboard)
-    assert {alert["kind"] for alert in dashboard["alerts"]} == {"movement", "duration", "product"}
+    assert {alert["kind"] for alert in dashboard["alerts"]} == {"movement", "duration", "product", "behavior"}
     assert dashboard["clips"] and dashboard["cameras"] and dashboard["inquiries"]
 
 

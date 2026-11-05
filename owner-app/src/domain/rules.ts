@@ -6,6 +6,7 @@ import type {
   Camera,
   Clip,
   ClipView,
+  DoorStateSnapshot,
   Inquiry,
   Integration,
   NotificationSettings,
@@ -29,6 +30,48 @@ export const alertKindLabels: Record<AlertKind, string> = {
   movement: '상품 이동',
   duration: '문 개방',
   product: '상품 훼손',
+  behavior: '영상 행동',
+}
+
+const behaviorCategoryLabels = {
+  theft_suspected: '도난 의심',
+  camera_tampering: 'CCTV 훼손·가림 의심',
+  person_lying: '쓰러짐·눕기 의심',
+  door_open_suspected: '냉장·냉동고 문 열림 의심',
+  entrance_exit: '출입구 이동',
+  payment_confirmed: '키오스크 결제 연결',
+} as const
+
+const doorStateLabels: Record<DoorStateSnapshot['state'], string> = {
+  open: '열림',
+  closed: '닫힘',
+  unknown: '판단 불가',
+}
+
+const applianceTypeLabels = {
+  display_fridge: '음료 냉장고',
+  freezer: '냉동고',
+  ice_cream_freezer: '아이스크림 냉동고',
+} as const
+
+const VIDEO_REVIEW = '영상 확인이 필요해요.'
+
+function isPropertyDamage(alert: AlertItem): boolean {
+  return alert.kind === 'product' && alert.target === 'property'
+}
+
+function formatPercent(value: number | null | undefined): string {
+  return value == null ? '판단 불가' : `${Math.round(value)}%`
+}
+
+// 냉장고 문별 상태. 개방률은 보정 기준 대비 추정치다
+export function getDoorOpenings(alert: AlertItem): { doorId: string; label: string; percentage: number | null }[] {
+  if (alert.kind !== 'behavior' || !alert.doors) return []
+  return alert.doors.map((door) => ({
+    doorId: door.doorId,
+    label: `${doorStateLabels[door.state]} · 개방률 추정 ${formatPercent(door.openPercentage)} · 신뢰도 ${Math.round(door.confidence * 100)}%`,
+    percentage: door.state === 'unknown' ? null : door.openPercentage,
+  }))
 }
 
 export const reportPresets = [
@@ -210,7 +253,21 @@ export function getAlertDescription(alert: AlertItem, now: Date): string {
       return door.isOpen ? `문이 ${door.elapsedMinutes}분째 열려 있어요.` : `문이 ${door.elapsedMinutes}분 열려 있다가 닫혔어요.`
     }
     case 'product':
+      if (isPropertyDamage(alert)) return '기물 파손 가능성이 감지되어 영상 확인이 필요합니다.'
       return `감지 상품: ${alert.product ?? '상품 확인 불가'}`
+    case 'behavior': {
+      const person = alert.personId ?? '대상 확인 필요'
+      if (alert.category === 'entrance_exit' && alert.exitStatus) {
+        const dwell = alert.dwellSeconds != null ? ` · 체류 ${formatElapsedSeconds(alert.dwellSeconds)}` : ''
+        return alert.exitStatus === 'paid_exit'
+          ? `${person} · 결제 완료 후 퇴장${dwell}`
+          : `${person} · 결제 확인 필요${dwell} · ${VIDEO_REVIEW}`
+      }
+      if (alert.category === 'door_open_suspected' && alert.applianceLabel) {
+        return `${alert.applianceLabel} ${alert.doorId ?? ''} · 개방률 추정 ${formatPercent(alert.openPercentage)} · ${VIDEO_REVIEW}`
+      }
+      return `${behaviorCategoryLabels[alert.category]} · ${person} · ${VIDEO_REVIEW}`
+    }
   }
 }
 
@@ -229,7 +286,15 @@ export function getAlertGuide(alert: AlertItem): string {
     case 'duration':
       return '문이 오래 열려 있으면 상품이 상할 수 있어요. 문이 제대로 닫혔는지, 상품 상태가 괜찮은지 확인해 주세요.'
     case 'product':
+      if (isPropertyDamage(alert)) {
+        return '기물 파손 가능성이 감지되어 영상 확인이 필요합니다. 영상만으로 실제 파손을 확정할 수 없으니 현장 상태를 직접 확인해 주세요.'
+      }
       return '상품이 훼손된 것으로 보이는 장면이 감지됐어요. 영상과 실제 상품 상태를 확인해 주세요. AI 결과만으로 훼손을 단정할 수는 없습니다.'
+    case 'behavior':
+      if (alert.category === 'entrance_exit' && alert.exitStatus === 'payment_check_required') {
+        return '연결된 키오스크 결제 이벤트 없이 퇴장했어요. 결제 기록과 영상을 확인해 주세요. 영상만으로 절도를 확정할 수 없습니다.'
+      }
+      return `${alert.reason} 자동 감지 결과만으로 단정할 수 없습니다. 영상을 직접 확인해 주세요.`
   }
 }
 
@@ -237,7 +302,7 @@ export function getAlertFacts(alert: AlertItem, cameras: Camera[], now: Date): {
   const facts = [
     { label: '감지 시각', value: formatKstDateTime(alert.occurredAt) },
     { label: '카메라', value: getCameraLabel(cameras, alert.cameraId) },
-    { label: '감지 유형', value: alertKindLabels[alert.kind] },
+    { label: '감지 유형', value: isPropertyDamage(alert) ? '기물 파손' : alertKindLabels[alert.kind] },
   ]
   switch (alert.kind) {
     case 'movement':
@@ -260,7 +325,47 @@ export function getAlertFacts(alert: AlertItem, cameras: Camera[], now: Date): {
       facts.push({ label: '허용 시간', value: `${alert.limitMinutes}분` })
       break
     case 'product':
+      if (isPropertyDamage(alert)) {
+        if (alert.source === 'analysis') facts.push({ label: '감지 출처', value: '영상 분석' })
+        if (alert.confidence != null) facts.push({ label: '분석 신뢰도', value: `${Math.round(alert.confidence * 100)}%` })
+        if (alert.personId) facts.push({ label: '추적 대상', value: alert.personId })
+        facts.push({ label: '판단', value: '영상 확인 필요 (파손 확정 아님)' })
+        break
+      }
       facts.push({ label: '감지 상품', value: alert.product ?? '상품 확인 불가' })
+      break
+    case 'behavior':
+      facts.push({ label: '행동 유형', value: behaviorCategoryLabels[alert.category] })
+      facts.push({ label: '분석 신뢰도', value: `${Math.round(alert.confidence * 100)}%` })
+      if (alert.personId) facts.push({ label: '추적 대상', value: alert.personId })
+      if (alert.detectionBasis) {
+        facts.push({
+          label: '판단 방식',
+          value: alert.detectionBasis === 'pose' ? '관절 기반' : '사람 박스 비율 (낮은 신뢰도)',
+        })
+      }
+      if (alert.enteredAtSeconds != null) facts.push({ label: '입장', value: `영상 ${formatElapsedSeconds(alert.enteredAtSeconds)}` })
+      if (alert.exitedAtSeconds != null) facts.push({ label: '퇴장', value: `영상 ${formatElapsedSeconds(alert.exitedAtSeconds)}` })
+      if (alert.dwellSeconds != null) facts.push({ label: '매장 체류', value: formatElapsedSeconds(alert.dwellSeconds) })
+      if (alert.lastZone) facts.push({ label: '마지막 위치', value: alert.lastZone })
+      if (alert.paymentStatus) {
+        facts.push({
+          label: '결제 상태',
+          value:
+            alert.paymentStatus === 'paid'
+              ? `결제 완료 (키오스크 이벤트 ${alert.paymentEventId ?? '-'})`
+              : '결제 확인 필요',
+        })
+      }
+      if (alert.paymentLinkedAtSeconds != null) {
+        facts.push({ label: '결제 연결', value: `영상 ${formatElapsedSeconds(alert.paymentLinkedAtSeconds)}` })
+      }
+      if (alert.applianceLabel || alert.applianceType) {
+        const type = alert.applianceType ? applianceTypeLabels[alert.applianceType] : '기기'
+        facts.push({ label: '기기', value: `${alert.applianceLabel ?? type} (${alert.applianceId ?? type})` })
+      }
+      for (const door of getDoorOpenings(alert)) facts.push({ label: `문 ${door.doorId}`, value: door.label })
+      facts.push({ label: '감지 근거', value: alert.reason })
       break
   }
   return [...facts, { label: '처리 상태', value: getAlertStatus(alert).label }]

@@ -1,0 +1,72 @@
+{
+  "_calibration": "1920x1080 고정 CCTV용 ROI 예시. 현재 휴대폰 촬영본은 카메라 이동으로 오검출되므로 시연 근거로 사용하지 말고, 실제 고정 설치 위치에서 다시 보정한다. 개방률은 닫힘 기준 대비 외형 변화 추정치이며 실제 문 각도가 아니다.",
+  "openAlertSeconds": 3,
+  "appliances": [
+    {
+      "applianceId": "drink-fridge-01",
+      "type": "display_fridge",
+      "label": "음료 냉장고",
+      "box": [500, 55, 1080, 760],
+      "doors": [
+        {
+          "doorId": "left-door",
+          "box": [520, 175, 705, 700],
+          "closedReferenceAtSeconds": 4.0,
+          "openThreshold": 25,
+          "closeThreshold": 10,
+          "fullyOpenScore": 0.5,
+          "occlusionRatio": 0.35,
+          "smoothingWindow": 5
+        },
+        {
+          "doorId": "center-door",
+          "box": [690, 165, 890, 710],
+          "closedReferenceAtSeconds": 4.0,
+          "openThreshold": 25,
+          "closeThreshold": 10,
+          "fullyOpenScore": 0.5,
+          "occlusionRatio": 0.35,
+          "smoothingWindow": 5
+        },
+        {
+          "doorId": "right-door",
+          "box": [870, 170, 1065, 725],
+          "closedReferenceAtSeconds": 4.0,
+          "openThreshold": 25,
+          "closeThreshold": 10,
+          "fullyOpenScore": 0.5,
+          "occlusionRatio": 0.35,
+          "smoothingWindow": 5
+        }
+      ]
+    },
+    {
+      "applianceId": "icecream-freezer-01",
+      "type": "ice_cream_freezer",
+      "label": "아이스크림 냉동고",
+      "box": [980, 365, 1770, 870],
+      "doors": [
+        {
+          "doorId": "left-lid",
+          "box": [1000, 390, 1390, 665],
+          "closedReferenceAtSeconds": 4.0,
+          "openThreshold": 25,
+          "closeThreshold": 10,
+          "fullyOpenScore": 0.5,
+          "occlusionRatio": 0.35,
+          "smoothingWindow": 5
+        },
+        {
+          "doorId": "right-lid",
+          "box": [1360, 400, 1750, 680],
+          "closedReferenceAtSeconds": 4.0,
+          "openThreshold": 25,
+          "closeThreshold": 10,
+          "fullyOpenScore": 0.5,
+          "occlusionRatio": 0.35,
+          "smoothingWindow": 5
+        }
+      ]
+    }
+  ]
+}

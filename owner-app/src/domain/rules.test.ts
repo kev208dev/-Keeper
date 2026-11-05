@@ -11,6 +11,7 @@ import {
   getCameraCaption,
   getCameraLabel,
   getConnectedCount,
+  getDoorOpenings,
   getDoorStatus,
   getHomeCaption,
   getHomeStats,
@@ -538,6 +539,125 @@ describe('오늘의 클립', () => {
       value: '결제 확인 (키오스크 알림)',
     })
     expect(getAlertGuide(paidAnalysis)).toContain('키오스크 결제 알림')
+  })
+
+  test('영상 행동 감지는 근거와 신뢰도와 추적 대상을 보여준다', () => {
+    const behavior = {
+      ...makeAlert('lying', '2026-10-23T14:20:00+09:00'),
+      kind: 'behavior' as const,
+      category: 'person_lying' as const,
+      confidence: 0.86,
+      reason: '가로형 사람 박스가 지속됐습니다.',
+      personId: 'Human 2',
+    }
+
+    expect(getAlertDescription(behavior, NOW)).toBe('쓰러짐·눕기 의심 · Human 2 · 영상 확인이 필요해요.')
+    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: '분석 신뢰도', value: '86%' })
+    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: '추적 대상', value: 'Human 2' })
+    expect(getAlertGuide(behavior)).toContain('자동 감지 결과만으로 단정할 수 없습니다')
+  })
+
+  test('영상 분석 기물 파손은 확정하지 않고 영상 확인을 요청한다', () => {
+    const damage: AlertItem = {
+      ...makeAlert('damage', '2026-10-23T14:20:00+09:00'),
+      kind: 'product',
+      product: null,
+      target: 'property',
+      source: 'analysis',
+      confidence: 0.62,
+      reason: '기물 파손 가능성이 감지되어 영상 확인이 필요합니다.',
+      personId: 'Human 1',
+    }
+
+    expect(getAlertDescription(damage, NOW)).toBe('기물 파손 가능성이 감지되어 영상 확인이 필요합니다.')
+    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: '감지 유형', value: '기물 파손' })
+    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: '판단', value: '영상 확인 필요 (파손 확정 아님)' })
+    expect(getAlertFacts(damage, CAMERAS, NOW)).not.toContainEqual({ label: '감지 상품', value: '상품 확인 불가' })
+    expect(getAlertGuide(damage)).toContain('실제 파손을 확정할 수 없으니')
+  })
+
+  test('관절 기반 쓰러짐은 판단 방식을 보여준다', () => {
+    const lying: AlertItem = {
+      ...makeAlert('lying', '2026-10-23T14:20:00+09:00'),
+      kind: 'behavior',
+      category: 'person_lying',
+      confidence: 0.81,
+      reason: '관절 기반 몸통 기울기와 자세가 지속돼 쓰러짐·눕기 의심입니다. 영상 확인 필요.',
+      personId: 'Human 2',
+      detectionBasis: 'box_fallback',
+    }
+
+    expect(getAlertDescription(lying, NOW)).toBe('쓰러짐·눕기 의심 · Human 2 · 영상 확인이 필요해요.')
+    expect(getAlertFacts(lying, CAMERAS, NOW)).toContainEqual({ label: '판단 방식', value: '사람 박스 비율 (낮은 신뢰도)' })
+  })
+
+  test('퇴장 알림은 입장·퇴장·체류와 결제 연결을 보여준다', () => {
+    const base = {
+      ...makeAlert('exit', '2026-10-23T14:20:00+09:00'),
+      kind: 'behavior' as const,
+      category: 'entrance_exit' as const,
+      confidence: 1,
+      reason: '퇴장',
+      personId: 'Human 1',
+      enteredAtSeconds: 2,
+      exitedAtSeconds: 33,
+      dwellSeconds: 31,
+      lastZone: '출입구',
+    }
+    const paid: AlertItem = {
+      ...base,
+      paymentStatus: 'paid',
+      paymentEventId: 'kiosk-pay-1',
+      paymentLinkedAtSeconds: 24,
+      exitStatus: 'paid_exit',
+    }
+    const unpaid: AlertItem = { ...base, paymentStatus: 'unknown', exitStatus: 'payment_check_required' }
+
+    expect(getAlertDescription(paid, NOW)).toBe('Human 1 · 결제 완료 후 퇴장 · 체류 00:31')
+    expect(getAlertFacts(paid, CAMERAS, NOW)).toEqual(
+      expect.arrayContaining([
+        { label: '입장', value: '영상 00:02' },
+        { label: '퇴장', value: '영상 00:33' },
+        { label: '매장 체류', value: '00:31' },
+        { label: '마지막 위치', value: '출입구' },
+        { label: '결제 상태', value: '결제 완료 (키오스크 이벤트 kiosk-pay-1)' },
+        { label: '결제 연결', value: '영상 00:24' },
+      ]),
+    )
+    expect(getAlertDescription(unpaid, NOW)).toBe('Human 1 · 결제 확인 필요 · 체류 00:31 · 영상 확인이 필요해요.')
+    expect(getAlertFacts(unpaid, CAMERAS, NOW)).toContainEqual({ label: '결제 상태', value: '결제 확인 필요' })
+    expect(getAlertGuide(unpaid)).toContain('영상만으로 절도를 확정할 수 없습니다')
+    expect(getAlertGuide(unpaid)).not.toContain('도난')
+  })
+
+  test('냉장고 문 알림은 기기와 문별 개방률 추정치를 보여준다', () => {
+    const door: AlertItem = {
+      ...makeAlert('fridge', '2026-10-23T14:20:00+09:00'),
+      kind: 'behavior',
+      category: 'door_open_suspected',
+      confidence: 0.81,
+      reason: '문 상태 확인이 필요합니다.',
+      personId: null,
+      applianceId: 'fridge-01',
+      applianceLabel: '음료 냉장고',
+      applianceType: 'display_fridge',
+      doorId: 'door-01',
+      openPercentage: 68,
+      doors: [
+        { doorId: 'door-01', state: 'open', openPercentage: 68, confidence: 0.81, observedAtSeconds: 24 },
+        { doorId: 'door-02', state: 'unknown', openPercentage: null, confidence: 0, observedAtSeconds: 24 },
+      ],
+    }
+
+    expect(getAlertDescription(door, NOW)).toBe('음료 냉장고 door-01 · 개방률 추정 68% · 영상 확인이 필요해요.')
+    expect(getAlertFacts(door, CAMERAS, NOW)).toEqual(
+      expect.arrayContaining([
+        { label: '기기', value: '음료 냉장고 (fridge-01)' },
+        { label: '문 door-01', value: '열림 · 개방률 추정 68% · 신뢰도 81%' },
+        { label: '문 door-02', value: '판단 불가 · 개방률 추정 판단 불가 · 신뢰도 0%' },
+      ]),
+    )
+    expect(getDoorOpenings(door).map((item) => item.percentage)).toEqual([68, null])
   })
 
   test('자정 전후 클립은 각각 자기 날짜에 들어간다', () => {

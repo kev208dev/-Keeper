@@ -33,6 +33,45 @@ export type Integration = {
 // confirmed는 확인 완료, normal은 정상 행동으로 판단한 알림
 export type Resolution = 'confirmed' | 'normal'
 
+export type BehaviorCategory =
+  | 'theft_suspected'
+  | 'camera_tampering'
+  | 'person_lying'
+  | 'door_open_suspected'
+  | 'entrance_exit'
+  | 'payment_confirmed'
+
+export type ApplianceType = 'display_fridge' | 'freezer' | 'ice_cream_freezer'
+
+// 보정된 닫힘 기준 대비 개방률 추정치. 물리적인 문 각도가 아니다
+export type DoorStateSnapshot = {
+  doorId: string
+  state: 'open' | 'closed' | 'unknown'
+  openPercentage: number | null
+  confidence: number
+  observedAtSeconds: number
+}
+
+// 영상 분석이 덧붙이는 퇴장 요약과 냉장고 문 상태. 시각은 영상 시작 기준 초
+export type BehaviorDetails = {
+  detectionBasis?: 'pose' | 'box_fallback' | null
+  enteredAtSeconds?: number | null
+  exitedAtSeconds?: number | null
+  dwellSeconds?: number | null
+  lastPosition?: [number, number] | null
+  lastZone?: string | null
+  paymentStatus?: 'paid' | 'unknown' | null
+  paymentEventId?: string | null
+  paymentLinkedAtSeconds?: number | null
+  exitStatus?: 'paid_exit' | 'payment_check_required' | null
+  applianceId?: string | null
+  applianceLabel?: string | null
+  applianceType?: ApplianceType | null
+  doorId?: string | null
+  openPercentage?: number | null
+  doors?: DoorStateSnapshot[] | null
+}
+
 export type AlertItem = {
   id: string
   label: string
@@ -57,7 +96,23 @@ export type AlertItem = {
       paymentEventId?: string | null
     }
   | { kind: 'duration'; openedAt: string; closedAt: string | null; limitMinutes: number }
-  | { kind: 'product'; product: string | null }
+  | {
+      kind: 'product'
+      product: string | null
+      // property는 기물 파손 의심. 영상만으로 파손을 확정하지 않는다
+      target?: 'product' | 'property' | null
+      source?: 'manual' | 'analysis'
+      confidence?: number | null
+      reason?: string | null
+      personId?: string | null
+    }
+  | ({
+      kind: 'behavior'
+      category: BehaviorCategory
+      confidence: number
+      reason: string
+      personId: string | null
+    } & BehaviorDetails)
 )
 
 export type AlertKind = AlertItem['kind']

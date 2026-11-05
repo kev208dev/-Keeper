@@ -1,0 +1,6 @@
+# 로컬 영상 분석 전용 의존성. 배포 서버(requirements.txt)에는 넣지 않는다.
+-r requirements.txt
+# Pose 모델(RTMPose ONNX) CPU 추론. 없으면 OpenCV DNN으로 시도한다. MIT License.
+onnxruntime==1.31.1
+# 한글 오버레이 라벨 렌더링. 없으면 영문 라벨로 대체한다. MIT-CMU(HPND) License.
+Pillow==13.0.0

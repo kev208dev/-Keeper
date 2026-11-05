@@ -9,6 +9,7 @@ export const alertIcons: Record<AlertKind, IconName> = {
   movement: 'cctv',
   duration: 'door',
   product: 'alert',
+  behavior: 'alert',
 }
 
 // 데스크톱의 휴대폰 틀에서만 보인다. 실제 휴대폰에서는 기기의 상태 표시줄을 쓴다

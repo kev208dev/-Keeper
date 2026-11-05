@@ -1,0 +1,5 @@
+{
+  "notifications": [
+    { "eventId": "store-demo-payment-1", "atSeconds": 30 }
+  ]
+}
