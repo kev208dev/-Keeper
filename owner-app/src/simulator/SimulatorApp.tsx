@@ -260,7 +260,7 @@ function SimulatorPage({
     <div className="sim">
       <header className="sim-head">
         <div>
-          <span className="logo">#Keeper</span>
+          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
           <h1>시뮬레이터</h1>
           <p className="subline subline--flat">
             <strong className="sim-store">{storeName}</strong> 매장으로 보냅니다. 실제 관리용 앱과 같은 경로입니다.

@@ -18,6 +18,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
@@ -127,9 +128,11 @@ public final class MainActivity extends Activity {
 
   private void showHome() {
     LinearLayout box = page();
-    TextView brand = text("#Keeper", 38);
+    ImageView brand = new ImageView(this);
+    brand.setImageResource(R.drawable.keeper_wordmark);
+    brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
     brand.setContentDescription("키퍼");
-    box.addView(brand);
+    box.addView(brand, new LinearLayout.LayoutParams(dp(256), dp(70)));
     gap(box, 8);
     box.addView(text("무엇을 도와드릴까요?", 24));
     gap(box, 28);

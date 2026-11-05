@@ -10,6 +10,8 @@
     <application
         android:allowBackup="false"
         android:label="#Keeper Kiosk"
+        android:icon="@drawable/keeper_app_icon"
+        android:roundIcon="@drawable/keeper_app_icon"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">

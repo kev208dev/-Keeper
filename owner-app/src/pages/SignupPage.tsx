@@ -27,7 +27,7 @@ function DeviceKeyStep({ account, onDone }: { account: Account; onDone: (token: 
     <div className="app">
       <main className="login">
         <section className="card login__form">
-          <span className="logo">#Keeper</span>
+          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
           <h1>가입이 완료되었습니다</h1>
           <p className="caption">
             아래 기기 키를 매장의 관리용 앱에 입력하면 매장이 연결됩니다. 이 키는 지금만 볼 수 있으니 안전한 곳에 저장해
@@ -92,7 +92,7 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
     <div className="app">
       <main className="login">
         <form className="card login__form" onSubmit={submit} noValidate>
-          <span className="logo">#Keeper</span>
+          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
           <h1>점주 회원가입</h1>
           <label htmlFor="signup-store">
             매장 이름

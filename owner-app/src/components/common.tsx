@@ -44,7 +44,7 @@ export function TopBar({ title, hasPendingAlerts }: TopBarProps) {
         <span className="header-title">{title}</span>
       ) : (
         <a className="brand" href="#home">
-          #Keeper<b>.</b>
+          <img src="/brand/wordmark.svg" alt="#Keeper" />
         </a>
       )}
       <div className="header-actions">

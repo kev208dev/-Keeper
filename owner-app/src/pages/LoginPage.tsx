@@ -35,7 +35,7 @@ export default function LoginPage({ baseUrl, onLogin, onSignup }: Props) {
     <div className="app">
       <main className="login">
         <form className="card login__form" onSubmit={submit}>
-          <span className="logo">#Keeper</span>
+          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
           <h1>점주 로그인</h1>
           <label htmlFor="login-email">
             이메일
