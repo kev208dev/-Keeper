@@ -44,15 +44,15 @@ export function TopBar({ title, hasPendingAlerts }: TopBarProps) {
         <span className="header-title">{title}</span>
       ) : (
         <a className="brand" href="#home">
-          <img src="/brand/wordmark.svg" alt="#Keeper" />
+          <img src="/brand/wordmark.svg?v=keeper-blue" alt="#Keeper" />
         </a>
       )}
       <div className="header-actions">
-        <a className="header-icon" aria-label="알림 목록" href="#alerts">
+        <a className="header-icon" aria-label="Alerts" href="#alerts">
           <Icon name="bell" size={22} />
           {hasPendingAlerts && <i className="noti-dot" aria-hidden />}
         </a>
-        <a className="header-icon" aria-label="설정" href="#settings">
+        <a className="header-icon" aria-label="Settings" href="#settings">
           <Icon name="cog" size={20} />
         </a>
       </div>
@@ -64,7 +64,7 @@ export function BackBar({ title, href }: { title: string; href: string }) {
   return (
     <header className="topbar">
       <div className="back-head">
-        <a className="back" href={href} aria-label="뒤로 가기">
+        <a className="back" href={href} aria-label="Back">
           <BackArrow />
         </a>
         <span className="header-label">{title}</span>
@@ -127,7 +127,7 @@ export function Sheet({ title, description, children, onClose }: SheetProps) {
         {description && <p>{description}</p>}
         {children}
         <button type="button" onClick={onClose}>
-          닫기
+          Close
         </button>
       </div>
     </div>

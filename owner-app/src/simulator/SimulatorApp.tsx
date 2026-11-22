@@ -80,8 +80,8 @@ function SimulatorPage({
     (failure: unknown) => {
       if (failure instanceof ApiError && failure.status === 401) onUnauthorized()
       else if (failure instanceof ApiError && failure.status === 429) {
-        setProblem('기기 키를 너무 많이 만들었습니다. 잠시 후 다시 시도하세요.')
-      } else setProblem('서버에 연결할 수 없습니다.')
+        setProblem('Too many device keys created. Try again shortly.')
+      } else setProblem('Unable to reach the server.')
     },
     [onUnauthorized],
   )
@@ -91,7 +91,7 @@ function SimulatorPage({
     if (failure instanceof ApiError && failure.status === 401) {
       forgetDeviceKey()
       setDeviceKey(null)
-    } else setProblem('서버에 연결할 수 없습니다.')
+    } else setProblem('Unable to reach the server.')
   }, [])
 
   const refresh = useCallback(async () => {
@@ -162,10 +162,10 @@ function SimulatorPage({
   const deliver = async (message: string, event: DeviceEvent): Promise<boolean> => {
     try {
       const status = await device!.send(event)
-      addLog(message, status === 'accepted' ? '반영' : '중복이라 무시됨')
+      addLog(message, status === 'accepted' ? 'Applied' : 'Duplicate ignored')
       return true
     } catch (failure) {
-      addLog(message, '실패', true)
+      addLog(message, 'Failed', true)
       handleDeviceFailure(failure)
       return false
     }
@@ -189,7 +189,7 @@ function SimulatorPage({
       await refresh()
     }
     setProgress(null)
-    addLog(stopped.current ? '시나리오 중지' : '시나리오 끝', '')
+    addLog(stopped.current ? 'Stop Scenario' : 'Scenario Complete', '')
   }
 
   const prepareManual = () => {
@@ -213,10 +213,10 @@ function SimulatorPage({
     setSending(true)
     try {
       await owner.uploadRecording(uploadCamera, file)
-      addLog(`${file.name} 영상 등록 완료`, '반영')
+      addLog(`${file.name} registered`, 'Applied')
       await refresh()
     } catch (failure) {
-      addLog(`${file.name} 영상 등록`, '실패', true)
+      addLog(`Register ${file.name}`, 'Failed', true)
       handleOwnerFailure(failure)
     } finally {
       setSending(false)
@@ -226,7 +226,7 @@ function SimulatorPage({
   if (storeName === null) {
     return (
       <div className="status-screen sim-loading">
-        {problem ? <p role="alert">{problem}</p> : <p>불러오는 중입니다.</p>}
+        {problem ? <p role="alert">{problem}</p> : <p>Loading...</p>}
       </div>
     )
   }
@@ -236,22 +236,22 @@ function SimulatorPage({
 
   const sendMovement = () => {
     const id = newEventId('movement')
-    void sendOne('상품 이동 감지 (미결제)', movementEvent(id, occurredNow()), () => setMovementId(id))
+    void sendOne('Item movement with unverified payment', movementEvent(id, occurredNow()), () => setMovementId(id))
   }
 
   const sendClip = () => {
-    void sendOne('상품 이동 영상 클립 생성', clipEvent(newEventId('clip'), movementId!, occurredNow()), () =>
+    void sendOne('Create Item Movement Clip', clipEvent(newEventId('clip'), movementId!, occurredNow()), () =>
       setMovementId(null),
     )
   }
 
   const sendDoorOpen = () => {
     const id = newEventId('door')
-    void sendOne('냉장고 문 장시간 개방 감지', doorOpenEvent(id, occurredNow()), () => setDoorId(id))
+    void sendOne('Fridge door left open', doorOpenEvent(id, occurredNow()), () => setDoorId(id))
   }
 
   const sendDoorClosed = () => {
-    void sendOne('냉장고 문 닫힘', doorClosedEvent(newEventId('door-closed'), doorId!, occurredNow()), () =>
+    void sendOne('Fridge door closed', doorClosedEvent(newEventId('door-closed'), doorId!, occurredNow()), () =>
       setDoorId(null),
     )
   }
@@ -260,14 +260,14 @@ function SimulatorPage({
     <div className="sim">
       <header className="sim-head">
         <div>
-          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
-          <h1>시뮬레이터</h1>
+          <span className="logo"><img src="/brand/wordmark.svg?v=keeper-blue" alt="#Keeper" /></span>
+          <h1>Simulator</h1>
           <p className="subline subline--flat">
-            <strong className="sim-store">{storeName}</strong> 매장으로 보냅니다. 실제 관리용 앱과 같은 경로입니다.
+            <strong className="sim-store">{storeName}</strong> receives events through the same API as the store device.
           </p>
         </div>
         <a className="btn sim-open" href="./" target="_blank" rel="noreferrer">
-          점주 앱 열기
+          Open Owner App
         </a>
       </header>
 
@@ -279,13 +279,13 @@ function SimulatorPage({
 
       <div className="sim-columns">
         <div className="sim-column">
-          <section className="card sim-card" aria-label="전체 시나리오">
-            <h2>전체 시나리오</h2>
+          <section className="card sim-card" aria-label="Full Scenario">
+            <h2>Full Scenario</h2>
             <p className="subline subline--flat">
-              카메라 연결부터 이상행동, 고객 문의, 카메라 끊김까지 순서대로 보냅니다.
+              Send camera status, unusual activity, and customer inquiries in sequence.
             </p>
             <label className="sim-field">
-              이벤트 간격 (초)
+              Event Interval (seconds)
               <input
                 type="number"
                 min="0"
@@ -298,25 +298,25 @@ function SimulatorPage({
             {running ? (
               <div className="sim-actions">
                 <button type="button" className="btn" onClick={() => (stopped.current = true)}>
-                  일시정지
+                  Pause
                 </button>
                 <button type="button" className="btn" onClick={() => (stopped.current = true)}>
-                  중지 ({progress.done}/{progress.total})
+                  Stop ({progress.done}/{progress.total})
                 </button>
               </div>
             ) : (
               <button type="button" className="btn primary full" disabled={!ready} onClick={runScenario}>
-                시나리오 실행
+                Run Scenario
               </button>
             )}
             <div className="sim-manual">
               {manualSteps === null ? (
                 <button type="button" className="btn" disabled={!ready} onClick={prepareManual}>
-                  수동 시나리오 준비
+                  Prepare Manual Scenario
                 </button>
               ) : (
                 <>
-                  <span>{manualIndex} / {manualSteps.length} 단계</span>
+                  <span>{manualIndex} / {manualSteps.length} steps</span>
                   <div className="sim-actions">
                     <button
                       type="button"
@@ -324,10 +324,10 @@ function SimulatorPage({
                       disabled={!ready || manualIndex >= manualSteps.length}
                       onClick={() => void sendNextManual()}
                     >
-                      다음 단계
+                      Next Step
                     </button>
                     <button type="button" className="btn" disabled={!ready} onClick={prepareManual}>
-                      처음부터
+                      Start Over
                     </button>
                   </div>
                 </>
@@ -335,28 +335,28 @@ function SimulatorPage({
             </div>
           </section>
 
-          <section className="card sim-card" aria-label="이벤트 하나씩 보내기">
-            <h2>이벤트 하나씩 보내기</h2>
+          <section className="card sim-card" aria-label="Send Individual Events">
+            <h2>Send Individual Events</h2>
             <div className="sim-actions">
               <button type="button" className="btn" disabled={!ready} onClick={sendMovement}>
-                상품 이동 감지
+                Detect Item Movement
               </button>
               <button type="button" className="btn" disabled={!ready || !movementId} onClick={sendClip}>
-                영상 클립 생성
+                Create Event Clip
               </button>
               <button type="button" className="btn" disabled={!ready} onClick={sendDoorOpen}>
-                냉장고 문 개방
+                Fridge Door Open
               </button>
               <button type="button" className="btn" disabled={!ready || !doorId} onClick={sendDoorClosed}>
-                냉장고 문 닫힘
+                Fridge door closed
               </button>
               <button
                 type="button"
                 className="btn"
                 disabled={!ready}
-                onClick={() => sendOne('상품 훼손 의심 감지', damageEvent(newEventId('damage'), occurredNow()))}
+                onClick={() => sendOne('Possible Product Damage', damageEvent(newEventId('damage'), occurredNow()))}
               >
-                상품 훼손 의심
+                Possible Product Damage
               </button>
               <button
                 type="button"
@@ -364,37 +364,37 @@ function SimulatorPage({
                 disabled={!ready}
                 onClick={() =>
                   sendOne(
-                    '고객 문의 접수 (점주에게 전달)',
+                    'Customer Inquiry (Forwarded to Owner)',
                     inquiryEvent(newEventId('inquiry'), 'forwarded', occurredNow()),
                   )
                 }
               >
-                문의 (점주 전달)
+                Inquiry (Forwarded to Owner)
               </button>
               <button
                 type="button"
                 className="btn"
                 disabled={!ready}
                 onClick={() =>
-                  sendOne('고객 문의 접수 (AI가 해결)', inquiryEvent(newEventId('inquiry'), 'ai_resolved', occurredNow()))
+                  sendOne('Customer Inquiry (Resolved by AI)', inquiryEvent(newEventId('inquiry'), 'ai_resolved', occurredNow()))
                 }
               >
-                문의 (AI 해결)
+                Inquiry (AI Resolved)
               </button>
             </div>
           </section>
 
-          <section className="card sim-card" aria-label="카메라">
-            <h2>카메라</h2>
+          <section className="card sim-card" aria-label="Camera">
+            <h2>Camera</h2>
             <div className="sim-upload">
               <label className="sim-field">
-                영상 카메라
+                Video Camera
                 <select value={uploadCamera} onChange={(event) => setUploadCamera(event.target.value)}>
                   {SIM_CAMERAS.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
                 </select>
               </label>
               <label className="sim-field">
-                CCTV 영상 파일
+                CCTV Video File
                 <input
                   type="file"
                   accept="video/mp4,video/quicktime,video/webm,.m4v"
@@ -407,14 +407,14 @@ function SimulatorPage({
               {SIM_CAMERAS.map((camera) => {
                 const connected = cameras.some((item) => item.id === camera.id && item.status === 'connected')
                 const next = connected ? 'disconnected' : 'connected'
-                const action = connected ? '연결 끊기' : '연결하기'
+                const action = connected ? 'Disconnect' : 'Connect'
                 return (
                   <li key={camera.id} className="sim-camera">
                     <div className="item-grow">
                       <strong>{camera.name}</strong>
                       <span className="sim-note">{camera.location}</span>
                     </div>
-                    <span className={`tag ${connected ? 'green' : 'neutral'}`}>{connected ? '연결됨' : '끊김'}</span>
+                    <span className={`tag ${connected ? 'green' : 'neutral'}`}>{connected ? 'Connected' : 'Offline'}</span>
                     <button
                       type="button"
                       className="btn sim-small"
@@ -422,7 +422,7 @@ function SimulatorPage({
                       disabled={!ready}
                       onClick={() =>
                         sendOne(
-                          `${camera.name} ${connected ? '연결 끊김' : '연결'}`,
+                          `${camera.name} ${connected ? 'Disconnected' : 'Connect'}`,
                           cameraEvent(newEventId(`${camera.id}-${next}`), camera.id, next, occurredNow()),
                         )
                       }
@@ -437,26 +437,26 @@ function SimulatorPage({
         </div>
 
         <div className="sim-column">
-          <section className="card sim-card" aria-label="키오스크에 표시된 답변">
-            <h2>키오스크에 표시된 답변</h2>
+          <section className="card sim-card" aria-label="Kiosk Replies">
+            <h2>Kiosk Replies</h2>
             {replies.length === 0 ? (
-              <p className="subline subline--flat">점주 앱의 문의 화면에서 답변을 보내면 여기에 표시됩니다.</p>
+              <p className="subline subline--flat">Replies sent from the Owner App appear here.</p>
             ) : (
               <ul className="sim-list">
                 {replies.map((reply) => (
                   <li key={reply.id}>
                     {reply.body}
-                    <span className="sim-note">{formatKstTime(reply.sentAt)} 전달 완료</span>
+                    <span className="sim-note">{formatKstTime(reply.sentAt)} delivered</span>
                   </li>
                 ))}
               </ul>
             )}
           </section>
 
-          <section className="card sim-card" aria-label="보낸 기록">
-            <h2>보낸 기록</h2>
+          <section className="card sim-card" aria-label="Event History">
+            <h2>Event History</h2>
             {log.length === 0 ? (
-              <p className="subline subline--flat">아직 보낸 이벤트가 없습니다.</p>
+              <p className="subline subline--flat">No events sent yet.</p>
             ) : (
               <ol className="sim-list sim-log">
                 {log.map((entry) => (

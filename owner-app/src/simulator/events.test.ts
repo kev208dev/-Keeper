@@ -28,12 +28,12 @@ function findEvent(type: string) {
 
 describe('시뮬레이터 이벤트', () => {
   test.each([
-    ['카메라', cameraEvent('e', 'cam-01', 'connected', AT)],
-    ['상품 이동', movementEvent('e', AT)],
+    ['Camera', cameraEvent('e', 'cam-01', 'connected', AT)],
+    ['Item Movement', movementEvent('e', AT)],
     ['클립', clipEvent('e', 'm', AT)],
-    ['문 개방', doorOpenEvent('e', AT)],
+    ['Door Open', doorOpenEvent('e', AT)],
     ['문 닫힘', doorClosedEvent('e', 'd', AT)],
-    ['상품 훼손', damageEvent('e', AT)],
+    ['Product Damage', damageEvent('e', AT)],
     ['전달된 문의', inquiryEvent('e', 'forwarded', AT)],
     ['AI가 해결한 문의', inquiryEvent('e', 'ai_resolved', AT)],
   ])('%s 이벤트는 서버와의 계약을 통과한다', (_name, event) => {

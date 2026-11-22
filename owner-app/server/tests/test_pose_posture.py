@@ -94,7 +94,7 @@ def test_joint_based_lying_event_requires_sustained_posture():
     assert [event.kind for event in events] == ["person_lying"]
     assert events[0].at_seconds == pytest.approx(3.0)
     assert events[0].details == {"detectionBasis": "pose"}
-    assert "쓰러짐·눕기 의심" in events[0].reason and "영상 확인 필요" in events[0].reason
+    assert "possible fall or lying down" in events[0].reason and "Review the video" in events[0].reason
 
     # A single lying frame inside an otherwise upright sequence never confirms.
     detector = BehaviorDetector(config)
@@ -153,3 +153,28 @@ def test_rtmpose_decoding_maps_keypoints_back_into_the_person_box():
 def test_rtmpose_requires_a_model_file(tmp_path):
     with pytest.raises(ValueError, match="Pose 모델"):
         RtmPoseEstimator(tmp_path / "missing.onnx")
+
+
+def test_onnxruntime_session_does_not_spin_cpu_between_inferences(monkeypatch, tmp_path):
+    """Spinning ORT worker threads starved the YOLOX OpenCV DNN call (≈0.25 s → 0.9 s per frame)."""
+    onnxruntime = pytest.importorskip("onnxruntime")
+    created = {}
+
+    class RecordingSession:
+        def __init__(self, path, options, providers):
+            created["options"] = options
+            created["providers"] = providers
+
+        def get_inputs(self):
+            return [type("Input", (), {"name": "input"})()]
+
+    monkeypatch.setattr(onnxruntime, "InferenceSession", RecordingSession)
+    model = tmp_path / "pose.onnx"
+    model.write_bytes(b"onnx")
+
+    RtmPoseEstimator(model)
+
+    options = created["options"]
+    assert options.get_session_config_entry("session.intra_op.allow_spinning") == "0"
+    assert options.get_session_config_entry("session.inter_op.allow_spinning") == "0"
+    assert created["providers"] == ["CPUExecutionProvider"]

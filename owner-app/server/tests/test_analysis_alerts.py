@@ -13,11 +13,11 @@ def test_property_damage_reaches_owner_as_damage_review(store):
 
     [alert] = store.dashboard(store.login())["alerts"]
     assert alert["kind"] == "product"
-    assert alert["title"] == "기물 파손 의심"
+    assert alert["title"] == "Possible Property Damage"
     assert alert["target"] == "property"
     assert alert["reason"] == "기물 파손 가능성이 감지되어 영상 확인이 필요합니다."
     assert alert["personId"] == "Human 1"
-    assert "도난" not in alert["title"]
+    assert "theft" not in alert["title"].lower()
 
 
 def test_manual_product_damage_keeps_its_original_shape(store):
@@ -26,7 +26,7 @@ def test_manual_product_damage_keeps_its_original_shape(store):
     )
 
     [alert] = store.dashboard(store.login())["alerts"]
-    assert alert["title"] == "상품 훼손 의심"
+    assert alert["title"] == "Possible Product Damage"
     assert "target" not in alert and "source" not in alert
 
 
@@ -61,11 +61,11 @@ def test_exit_titles_follow_the_linked_payment(store):
     )
 
     alerts = {alert["id"]: alert for alert in store.dashboard(store.login())["alerts"]}
-    assert (alerts["exit-paid"]["title"], alerts["exit-paid"]["tone"]) == ("결제 완료 후 퇴장", "green")
+    assert (alerts["exit-paid"]["title"], alerts["exit-paid"]["tone"]) == ("Exited After Payment", "green")
     assert alerts["exit-paid"]["paymentEventId"] == "pay-1"
     assert alerts["exit-paid"]["paymentLinkedAtSeconds"] == 30.0
     unpaid = alerts["exit-unpaid"]
-    assert (unpaid["title"], unpaid["tone"]) == ("결제 확인 필요", "orange")
+    assert (unpaid["title"], unpaid["tone"]) == ("Verify Payment", "orange")
     assert unpaid["paymentStatus"] == "unknown"
     assert "paymentEventId" not in unpaid
     assert unpaid["enteredAtSeconds"] == 2.0 and unpaid["exitedAtSeconds"] == 40.0
@@ -93,7 +93,7 @@ def test_door_state_alert_carries_every_door_of_the_appliance(store):
     store.send_ok(build_analysis_alert_event("door-1", "cam-01", behavior, AT))
 
     [alert] = store.dashboard(store.login())["alerts"]
-    assert alert["title"] == "냉장·냉동고 문 열림 의심"
+    assert alert["title"] == "Possible Fridge or Freezer Door Left Open"
     assert alert["applianceLabel"] == "음료 냉장고"
     assert [door["state"] for door in alert["doors"]] == ["open", "unknown"]
     assert alert["doors"][1]["openPercentage"] is None

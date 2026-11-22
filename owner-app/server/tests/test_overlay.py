@@ -76,8 +76,8 @@ def test_low_confidence_person_is_grey_unless_paid():
 
 
 def test_labels_use_stable_human_ids_and_payment_text():
-    assert person_label(1, False, 18) == "Human 1 | 결제 확인 전 | 체류 00:18"
-    assert person_label(1, True, 31) == "Human 1 | 결제 완료 | 체류 00:31"
+    assert person_label(1, False, 18) == "Human 1 | Payment unverified | Dwell 00:18"
+    assert person_label(1, True, 31) == "Human 1 | Paid | Dwell 00:31"
     assert person_label(1, True, 31, ascii_only=True) == "Human 1 | PAID | Dwell 00:31"
 
 
@@ -91,4 +91,4 @@ def test_appliance_and_door_boxes_are_drawn_with_state():
 
     assert pixel(frame, 20, 60) == DOOR_COLORS["open"]
     assert pixel(frame, 120, 60) == (235, 235, 235)
-    assert door_label(observation) == "door-01 열림 62% (신뢰도 0.71)"
+    assert door_label(observation) == "door-01 Open 62% (Conf. 0.71)"

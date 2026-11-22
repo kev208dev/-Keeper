@@ -131,7 +131,12 @@ def _load_session(path: Path):
         import onnxruntime  # type: ignore[import-not-found]
     except ImportError:
         return _OpenCvSession(path)
-    return onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    options = onnxruntime.SessionOptions()
+    # Idle ORT worker threads spin by default and starve the YOLOX OpenCV DNN call that runs
+    # right after on the same CPU (measured ≈0.25 s → 0.4–0.9 s per sampled frame).
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    return onnxruntime.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 
 class RtmPoseEstimator:

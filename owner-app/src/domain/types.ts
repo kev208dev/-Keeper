@@ -117,7 +117,7 @@ export type AlertItem = {
 
 export type AlertKind = AlertItem['kind']
 
-export type AlertFilter = 'all' | 'pending' | 'done'
+export type AlertFilter = 'all' | 'pending' | 'done' | 'activity'
 
 export type Camera = {
   id: string

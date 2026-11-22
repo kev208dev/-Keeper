@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import type { AlertDetail } from '../api/types'
 import CameraPreview from '../components/CameraPreview'
 import { SectionHead } from '../components/common'
-import { getAlertFacts, getAlertGuide, getAlertStatus, getCameraLabel, getDoorOpenings, getDoorStatus } from '../domain/rules'
+import { getAlertFacts, getAlertGuide, getAlertStatus, getCameraLabel, getDoorOpenings, getDoorStatus, isNormalUsage } from '../domain/rules'
 import { formatEventTime } from '../domain/time'
 import type { AlertItem, Camera, Clip, Resolution } from '../domain/types'
 
 function clipCaption(clip: Clip | null): string {
-  return clip ? `감지 클립 ${clip.duration}` : '감지 클립이 아직 없습니다'
+  return clip ? `Event Clip ${clip.duration}` : 'No event clip yet'
 }
 
 type DetailProps = {
@@ -21,6 +21,7 @@ type DetailProps = {
 
 function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailProps) {
   const status = getAlertStatus(alert)
+  const normal = isNormalUsage(alert)
   const camera = cameras.find((item) => item.id === alert.cameraId)
   // 결제가 확인된 상품 이동은 영상과 정황을 보여주지 않는다
   const showPreview = alert.kind !== 'movement' || alert.unpaid || alert.source === 'analysis'
@@ -47,7 +48,7 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
         </div>
       )}
 
-      <SectionHead title="감지 정보" />
+      <SectionHead title="Event Details" />
       <div className="details">
         {getAlertFacts(alert, cameras, now).map((fact) => (
           <div className="detail-line" key={fact.label}>
@@ -60,7 +61,7 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
         <div
           className="door-progress"
           role="progressbar"
-          aria-label="문 개방 시간"
+          aria-label="Time Door Was Open"
           aria-valuenow={getDoorStatus(alert, now).progress}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -76,7 +77,7 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
             key={door.doorId}
             className="door-progress"
             role="progressbar"
-            aria-label={`${door.doorId} 개방률 추정`}
+            aria-label={`${door.doorId} estimated opening`}
             aria-valuenow={Math.round(door.percentage ?? 0)}
             aria-valuemin={0}
             aria-valuemax={100}
@@ -85,11 +86,11 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
           </div>
         ))}
 
-      <SectionHead title="확인 안내" />
+      <SectionHead title={normal ? 'Visit Notes' : 'Review Notes'} />
       <div className="explain">{getAlertGuide(alert)}</div>
-      <div className="action-bottom">
+      {!normal && <div className="action-bottom">
         <button type="button" className="btn" disabled={status.done} onClick={() => onResolve(alert.id, 'normal')}>
-          정상 행동
+          Normal Activity
         </button>
         <button
           type="button"
@@ -97,9 +98,9 @@ function Detail({ alert, clip, cameras, now, onResolve, loadMediaUrl }: DetailPr
           disabled={status.done}
           onClick={() => onResolve(alert.id, 'confirmed')}
         >
-          {status.done ? '처리 완료' : '확인 완료'}
+          {status.done ? 'Resolved' : 'Reviewed'}
         </button>
-      </div>
+      </div>}
     </>
   )
 }
@@ -154,5 +155,5 @@ export default function AlertDetailPage({
   if (loaded?.alert.id === alertId) {
     return <Detail alert={loaded.alert} clip={loaded.clip} cameras={cameras} now={now} onResolve={onResolve} loadMediaUrl={loadMediaUrl} />
   }
-  return <p className="event-empty">{missing ? '알림을 찾을 수 없습니다.' : '불러오는 중입니다.'}</p>
+  return <p className="event-empty">{missing ? 'Alert not found.' : 'Loading...'}</p>
 }

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime
 
 from . import repository
-from .assistant import AnswerProvider, OpenAIResponsesProvider, answer_question
+from .assistant import AnswerProvider, answer_question, create_answer_provider
 from .db import connect, init_db
 from .schemas import (
     AssistantQuestion,
@@ -73,7 +73,7 @@ def client_ip(request: Request) -> str:
 
 
 def too_many_requests() -> HTTPException:
-    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "시도가 너무 많습니다. 잠시 후 다시 시도하세요.")
+    return HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again shortly.")
 
 
 def create_app(
@@ -90,10 +90,8 @@ def create_app(
     media_path = Path(media_root or os.environ.get("KEEPER_MEDIA_ROOT", DEFAULT_MEDIA_ROOT)).resolve()
     if production is None:
         production = os.environ.get("KEEPER_ENV") == "production"
-    if assistant_provider is None and os.environ.get("OPENAI_API_KEY"):
-        assistant_provider = OpenAIResponsesProvider(
-            os.environ["OPENAI_API_KEY"], os.environ.get("OPENAI_MODEL", "gpt-6-luna")
-        )
+    if assistant_provider is None:
+        assistant_provider = create_answer_provider()
 
     init_db(path)
     app = FastAPI(
@@ -127,7 +125,7 @@ def create_app(
     ) -> str:
         store_id = credentials and repository.store_for_token(conn, credentials.credentials, clock())
         if not store_id:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "로그인이 필요합니다.")
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue.")
         return store_id
 
     def device_store(
@@ -136,7 +134,7 @@ def create_app(
     ) -> str:
         store_id = x_device_key and repository.store_for_device(conn, x_device_key)
         if not store_id:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "등록되지 않은 기기입니다.")
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Device not registered.")
         return store_id
 
     def normalized_device_id(value: str | None) -> str | None:
@@ -144,7 +142,7 @@ def create_app(
             return None
         value = value.strip()
         if not value or len(value) > 100:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "기기 ID 형식이 올바르지 않습니다.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid device ID.")
         return value
 
     live_frames: dict[tuple[str, str], tuple[float, bytes]] = {}
@@ -155,9 +153,9 @@ def create_app(
         async for chunk in request.stream():
             payload.extend(chunk)
             if len(payload) > 512_000:
-                raise HTTPException(413, '프레임이 너무 큽니다.')
+                raise HTTPException(413, 'The frame is too large.')
         if not payload.startswith(b'\xff\xd8'):
-            raise HTTPException(422, 'JPEG 프레임이 필요합니다.')
+            raise HTTPException(422, 'A JPEG frame is required.')
         live_frames[(store_id, camera_id)] = (time.monotonic(), bytes(payload))
         return Response(status_code=204)
 
@@ -165,7 +163,7 @@ def create_app(
     def read_live_frame(camera_id: str, store_id: str = Depends(owner_store)):
         frame = live_frames.get((store_id, camera_id))
         if frame is None or time.monotonic() - frame[0] > 3:
-            raise HTTPException(404, '라이브 입력 대기 중입니다.')
+            raise HTTPException(404, 'Waiting for the live feed.')
         return Response(frame[1], media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
     async def save_media_file(
@@ -177,19 +175,19 @@ def create_app(
         filename: str,
     ) -> dict:
         if Path(filename).name != filename or "\\" in filename:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "안전하지 않은 파일 이름입니다.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid filename.")
         extension = Path(filename).suffix.lower()
         content_type = VIDEO_CONTENT_TYPES.get(extension)
         if content_type is None:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "지원하지 않는 영상 형식입니다.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unsupported video format.")
         if not repository.camera_exists(conn, store_id, camera_id):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "카메라를 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Camera not found.")
 
         camera_folder = sha256(camera_id.encode("utf-8")).hexdigest()[:16]
         relative = Path(store_id) / camera_folder / f"{uuid4().hex}{extension}"
         destination = (media_path / relative).resolve()
         if not destination.is_relative_to(media_path):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "안전하지 않은 저장 경로입니다.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid storage path.")
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_suffix(destination.suffix + ".part")
         size = 0
@@ -198,10 +196,10 @@ def create_app(
                 async for chunk in request.stream():
                     size += len(chunk)
                     if size > max_media_bytes:
-                        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "영상 파일이 너무 큽니다.")
+                        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The video file is too large.")
                     output.write(chunk)
             if size == 0:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "빈 영상 파일은 등록할 수 없습니다.")
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The video file is empty.")
             temporary.replace(destination)
             return repository.add_media(
                 conn,
@@ -233,7 +231,7 @@ def create_app(
         try:
             _, device_key = repository.create_store(conn, body.storeName, body.email, body.password)
         except repository.EmailTaken:
-            raise HTTPException(status.HTTP_409_CONFLICT, "이미 가입된 이메일입니다.") from None
+            raise HTTPException(status.HTTP_409_CONFLICT, "This email address is already registered.") from None
         token = repository.login(conn, body.email, body.password, now, SESSION_TTL)
         return {"token": token, "deviceKey": device_key}
 
@@ -250,7 +248,7 @@ def create_app(
         if not token:
             repository.record_attempt(conn, email_key, now)
             repository.record_attempt(conn, ip_key, now)
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다.")
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email address or password.")
         repository.clear_attempts(conn, email_key)
         return {"token": token}
 
@@ -279,11 +277,11 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         if start > end:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "시작일은 종료일보다 늦을 수 없습니다.")
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Start date must be on or before the end date.")
         if (end - start).days + 1 > MAX_PERIOD_DAYS:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"기간은 최대 {MAX_PERIOD_DAYS}일까지 선택할 수 있습니다.",
+                f"Choose a period of up to {MAX_PERIOD_DAYS} days.",
             )
         return repository.get_alerts_in_period(conn, store_id, start, end)
 
@@ -296,7 +294,7 @@ def create_app(
     ):
         detail = repository.get_alert(conn, store_id, alert_id)
         if detail is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "알림을 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Alert not found.")
         return detail
 
     @app.post("/api/cameras/{camera_id}/recordings", status_code=status.HTTP_201_CREATED)
@@ -317,10 +315,10 @@ def create_app(
     ):
         media = repository.get_media(conn, store_id, media_id)
         if media is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "영상을 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Video not found.")
         target = (media_path / media["relativePath"]).resolve()
         if not target.is_relative_to(media_path) or not target.is_file():
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "영상을 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Video not found.")
         return FileResponse(
             target,
             media_type=media["contentType"],
@@ -337,7 +335,7 @@ def create_app(
     ):
         resolution = body.resolution if body else "confirmed"
         if not repository.confirm_alert(conn, store_id, alert_id, resolution):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "알림을 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Alert not found.")
 
     @app.post("/api/inquiries/{inquiry_id}/read", status_code=status.HTTP_204_NO_CONTENT)
     def read_inquiry(
@@ -346,7 +344,7 @@ def create_app(
         conn: sqlite3.Connection = Depends(get_conn),
     ):
         if not repository.mark_inquiry_read(conn, store_id, inquiry_id):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "문의를 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Inquiry not found.")
 
     @app.post("/api/inquiries/{inquiry_id}/replies", status_code=status.HTTP_201_CREATED)
     def reply_inquiry(
@@ -357,7 +355,7 @@ def create_app(
     ):
         reply = repository.add_reply(conn, store_id, inquiry_id, body.body, clock())
         if reply is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "문의를 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Inquiry not found.")
         return reply
 
     @app.patch("/api/store", status_code=status.HTTP_204_NO_CONTENT)
@@ -452,7 +450,7 @@ def create_app(
             accepted = repository.ingest_event(conn, store_id, event)
         except (repository.UnknownAlert, repository.UnknownMedia):
             # 순서가 뒤바뀐 경우 처리 기록이 남지 않으므로 관리용 앱이 다시 보낼 수 있다
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "연결할 알림을 찾을 수 없습니다.") from None
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No matching alert for this clip.") from None
         return {"status": "accepted" if accepted else "duplicate"}
 
     @app.post("/ingest/media", status_code=status.HTTP_201_CREATED)
@@ -487,7 +485,7 @@ def create_app(
         if not repository.mark_reply_delivered(
             conn, store_id, reply_id, normalized_device_id(x_device_id)
         ):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "답변을 찾을 수 없습니다.")
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Reply not found.")
 
     # API 경로가 먼저 처리되도록 맨 마지막에 연결한다
     if static_dir:

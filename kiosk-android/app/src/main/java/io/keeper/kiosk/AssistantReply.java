@@ -25,19 +25,19 @@ public final class AssistantReply {
     JsonNode root = JSON.readTree(payload);
     String status = text(root, "status");
     if ("needs_owner".equals(status)) return new AssistantReply(status, "", "");
-    if (!"answered".equals(status)) throw new IOException("알 수 없는 AI 답변 상태입니다.");
+    if (!"answered".equals(status)) throw new IOException("Unknown AI reply status.");
     String answer = text(root, "answer").trim();
     String source = text(root, "source");
-    if (answer.isEmpty()) throw new IOException("AI 답변 내용이 비어 있습니다.");
+    if (answer.isEmpty()) throw new IOException("The AI reply was empty.");
     if (!"knowledge".equals(source) && !"llm".equals(source)) {
-      throw new IOException("알 수 없는 AI 답변 출처입니다.");
+      throw new IOException("Unknown AI reply source.");
     }
     return new AssistantReply(status, answer, source);
   }
 
   private static String text(JsonNode root, String name) throws IOException {
     if (root == null || !root.isObject() || !root.has(name) || !root.get(name).isTextual()) {
-      throw new IOException("AI 답변 형식이 올바르지 않습니다.");
+      throw new IOException("The AI reply format is invalid.");
     }
     return root.get(name).asText();
   }

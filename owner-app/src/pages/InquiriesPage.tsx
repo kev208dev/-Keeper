@@ -74,30 +74,30 @@ function InquiryItem({ inquiry, isOpen, now, onToggle, onReply }: ItemProps) {
             {inquiry.replies.map((reply) => (
               <div className="thread-message from-owner" key={reply.id}>
                 <div className="thread-sender">
-                  점주 · {formatEventTime(reply.sentAt, now)} · {reply.delivered ? '키오스크 전달 완료' : '전달 대기'}
+                  Owner · {formatEventTime(reply.sentAt, now)} · {reply.delivered ? 'Delivered to Kiosk' : 'Pending Delivery'}
                 </div>
                 <div className="thread-bubble">{reply.body}</div>
               </div>
             ))}
             <form className="thread-compose" autoComplete="off" onSubmit={(event) => void submit(event)}>
               <label className="sr-only" htmlFor={inputId}>
-                고객 문의 답변 입력
+                Enter Customer Reply
               </label>
               <input
                 id={inputId}
-                placeholder="답변을 입력하세요"
+                placeholder="Enter a reply"
                 maxLength={MAX_REPLY_LENGTH}
                 enterKeyHint="send"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
               />
-              <button type="submit" aria-label="답변 보내기" disabled={sending}>
+              <button type="submit" aria-label="Send Reply" disabled={sending}>
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
                   <path fill="currentColor" d="M3 19.5 21 12 3 4.5l1.6 6.1 9.3 1.4-9.3 1.4L3 19.5Z" />
                 </svg>
               </button>
             </form>
-            <p className="thread-footnote">보낸 답변은 매장 키오스크로 전달돼요.</p>
+            <p className="thread-footnote">Replies are delivered to the store kiosk.</p>
           </div>
         </div>
       </div>
@@ -124,13 +124,13 @@ export default function InquiriesPage({ inquiries, now, onRead, onReply }: Props
   return (
     <>
       <div className="page-intro page-intro--tight">
-        <p className="subline subline--flat">고객이 남긴 문의를 확인하고 답변하세요.</p>
+        <p className="subline subline--flat">Review and reply to customer inquiries.</p>
       </div>
       <div className="date-label date-label--tight">
-        최근 접수된 문의 {summary.total}건 <span className="inquiry-count">· 확인 필요 {summary.needsOwner}건</span>
+        {summary.total} recent inquiries <span className="inquiry-count">· {summary.needsOwner} to review</span>
       </div>
       {inquiries.length === 0 ? (
-        <p className="feed-empty feed-empty--card page-gutter">아직 접수된 문의가 없습니다.</p>
+        <p className="feed-empty feed-empty--card page-gutter">No inquiries yet.</p>
       ) : (
         <div className="inquiry-accordion">
           {inquiries.map((inquiry) => (
@@ -145,7 +145,7 @@ export default function InquiriesPage({ inquiries, now, onRead, onReply }: Props
           ))}
         </div>
       )}
-      <p className="bottom-note">답변은 관리용 앱이 받아 매장 키오스크에 표시합니다.</p>
+      <p className="bottom-note">Your replies appear on the store kiosk.</p>
     </>
   )
 }

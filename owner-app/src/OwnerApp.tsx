@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeeperApi } from './api/types'
 import BottomNav from './components/BottomNav'
 import { BackBar, StatusBar, TopBar } from './components/common'
-import { getIntegrationNotice, getTodayClips } from './domain/rules'
+import { getIntegrationNotice, getTodayClips, isNormalUsage, needsAlertReview } from './domain/rules'
 import type { NotificationSettings, Resolution } from './domain/types'
 import { useDashboard } from './hooks/useDashboard'
 import { useNotifier } from './hooks/useNotifier'
@@ -31,31 +31,31 @@ type Layout = {
 
 const layouts: Record<Route['page'], Layout> = {
   home: { className: '', nav: true, topBar: true },
-  cctv: { className: '', nav: true, topBar: true, title: '실시간 CCTV' },
+  cctv: { className: '', nav: true, topBar: true, title: 'Live CCTV' },
   alerts: { className: 'inner-page alerts-page', nav: true },
   alertDetail: {
     className: 'inner-page plain-page detail-v7',
     nav: false,
-    back: { title: '알림 상세', fallback: '#alerts' },
+    back: { title: 'Alert Details', fallback: '#alerts' },
   },
-  inquiries: { className: '', nav: true, topBar: true, title: '고객 문의' },
-  report: { className: '', nav: true, topBar: true, title: '운영 리포트' },
-  settings: { className: 'inner-page settings-v7', nav: true, topBar: true, title: '설정' },
+  inquiries: { className: '', nav: true, topBar: true, title: 'Customer Inquiries' },
+  report: { className: '', nav: true, topBar: true, title: 'Operations Report' },
+  settings: { className: 'inner-page settings-v7', nav: true, topBar: true, title: 'Settings' },
   notificationSettings: {
     className: 'inner-page plain-page',
     nav: false,
-    back: { title: '알림 설정', fallback: '#settings' },
+    back: { title: 'Alert Settings', fallback: '#settings' },
   },
   notices: {
     className: 'inner-page plain-page',
     nav: false,
-    back: { title: '공지사항', fallback: '#settings' },
+    back: { title: 'Announcements', fallback: '#settings' },
   },
 }
 
 const resolutionMessages: Record<Resolution, string> = {
-  confirmed: '확인 완료로 처리했어요',
-  normal: '정상 행동으로 기록했어요',
+  confirmed: 'Marked as reviewed',
+  normal: 'Logged as normal activity',
 }
 
 type Props = {
@@ -115,13 +115,13 @@ export default function OwnerApp({ api, startAt, pollMs, onUnauthorized, onLogou
         <div className="status-screen">
           {failed ? (
             <>
-              <p>서버에 연결할 수 없습니다.</p>
+              <p>Unable to reach the server.</p>
               <button type="button" className="wide-action" onClick={() => void refresh()}>
-                다시 시도
+                Try Again
               </button>
             </>
           ) : (
-            <p>불러오는 중입니다.</p>
+            <p>Loading...</p>
           )}
         </div>
       </main>
@@ -130,36 +130,36 @@ export default function OwnerApp({ api, startAt, pollMs, onUnauthorized, onLogou
 
   const { store, integration, cameras, alerts, clips, inquiries, notificationSettings } = data
   const layout = layouts[route.page]
-  const hasPendingAlerts = alerts.some((alert) => !alert.confirmed)
+  const hasPendingAlerts = alerts.some(needsAlertReview)
   const notice = failed
-    ? '서버에 연결할 수 없습니다. 마지막으로 받은 내용을 보여주고 있어요.'
+    ? 'Server unavailable. Showing the latest saved data.'
     : getIntegrationNotice(integration, now)
 
   const resolveAlert = async (id: string, resolution: Resolution) => {
     if (await confirmAlert(id, resolution)) showToast(resolutionMessages[resolution])
-    else showToast('처리하지 못했습니다. 다시 시도해 주세요.')
+    else showToast('Could not save the update. Please try again.')
   }
 
   const sendReply = async (id: string, body: string) => {
     const sent = await replyInquiry(id, body)
-    showToast(sent ? '답변을 보냈어요' : '답변을 보내지 못했습니다. 다시 시도해 주세요.')
+    showToast(sent ? 'Reply sent' : 'Could not send the reply. Please try again.')
     return sent
   }
 
   const changeSetting = async (key: keyof NotificationSettings, enabled: boolean) => {
     if (key === 'push' && enabled && !(await requestPushPermission())) {
-      showToast('브라우저에서 알림을 허용해야 받을 수 있어요')
+      showToast('Allow notifications in your browser to receive alerts.')
       return
     }
     const saved = await updateNotificationSettings({ ...notificationSettings, [key]: enabled })
-    if (!saved) showToast('설정을 저장하지 못했습니다.')
+    if (!saved) showToast('Settings could not be saved.')
   }
 
   return (
     <main className={`device ${layout.className}`.trim()}>
       <StatusBar now={now} />
       {layout.topBar && <TopBar title={layout.title} hasPendingAlerts={hasPendingAlerts} />}
-      {layout.back && <BackBar title={layout.back.title} href={previousHash ?? layout.back.fallback} />}
+      {layout.back && <BackBar title={route.page === 'alertDetail' && alerts.some((alert) => alert.id === route.alertId && isNormalUsage(alert)) ? 'Visit Record' : layout.back.title} href={previousHash ?? layout.back.fallback} />}
       <div className="scroll" ref={screenRef}>
         {notice && (
           <p className="connection-banner" role="status">

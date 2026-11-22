@@ -25,11 +25,11 @@ export default function NoticesPage({ loadNotices }: { loadNotices: () => Promis
   return (
     <>
       <div className="simple-intro simple-intro--tight">
-        <p>#Keeper의 소식을 확인하세요.</p>
+        <p>The latest news from #Keeper.</p>
       </div>
-      {failed && <p className="event-empty">공지사항을 불러오지 못했습니다.</p>}
-      {!failed && !notices && <p className="event-empty">불러오는 중입니다.</p>}
-      {notices?.length === 0 && <p className="event-empty">등록된 공지사항이 없습니다.</p>}
+      {failed && <p className="event-empty">Could not load announcements.</p>}
+      {!failed && !notices && <p className="event-empty">Loading...</p>}
+      {notices?.length === 0 && <p className="event-empty">No announcements yet.</p>}
       {notices && notices.length > 0 && (
         <div className="notice-list">
           {notices.map((notice) => (

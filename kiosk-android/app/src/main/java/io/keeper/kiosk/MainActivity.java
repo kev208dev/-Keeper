@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -41,6 +43,10 @@ public final class MainActivity extends Activity {
   private static final int INK = Color.rgb(28, 43, 36);
   private static final int GREEN = Color.rgb(31, 111, 79);
   private static final int PALE = Color.rgb(244, 247, 242);
+  private static final int NAVY = Color.rgb(23, 34, 59);
+  private static final int MUTED = Color.rgb(117, 132, 124);
+  private static final int PALE_GREEN = Color.rgb(234, 246, 239);
+  private static final int BORDER = Color.rgb(222, 232, 225);
   private static final long POLL_MS = 5_000;
   private static final int MICROPHONE_PERMISSION_REQUEST = 901;
 
@@ -52,7 +58,7 @@ public final class MainActivity extends Activity {
   private KeeperTtsEngine tts;
   private boolean destroyed;
   private boolean ttsReady;
-  private String ttsState = "오프라인 음성 모델 준비 중";
+  private String ttsState = "Preparing offline voice model";
   private TextView connectionView;
   private TextView waitingView;
   private SpeechRecognizer speechRecognizer;
@@ -72,7 +78,7 @@ public final class MainActivity extends Activity {
     enterImmersiveMode();
     initializeTts();
     if (session.pendingInquiry() == null) showHome();
-    else showWaiting(session.pendingInquiry(), "전송 상태를 확인하고 있어요.");
+    else showWaiting(session.pendingInquiry(), "Checking delivery status.");
     main.post(poll);
   }
 
@@ -110,7 +116,7 @@ public final class MainActivity extends Activity {
           @Override
           public void onReady() {
             ttsReady = true;
-            ttsState = "오프라인 음성 안내 준비 완료";
+            ttsState = "Offline voice guidance ready";
           }
 
           @Override
@@ -127,71 +133,83 @@ public final class MainActivity extends Activity {
   }
 
   private void showHome() {
-    LinearLayout box = page();
-    ImageView brand = new ImageView(this);
-    brand.setImageResource(R.drawable.keeper_wordmark);
-    brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    brand.setContentDescription("키퍼");
-    box.addView(brand, new LinearLayout.LayoutParams(dp(256), dp(70)));
-    gap(box, 8);
-    box.addView(text("무엇을 도와드릴까요?", 24));
-    gap(box, 28);
+    assistantRequests.openPage();
+    connectionView = null;
+    android.webkit.WebView web = new android.webkit.WebView(this);
+    web.setBackgroundColor(Color.rgb(248, 250, 253));
+    web.getSettings().setJavaScriptEnabled(true);
+    web.getSettings().setAllowFileAccess(true);
+    web.getSettings().setAllowContentAccess(false);
+    web.getSettings().setAllowFileAccessFromFileURLs(false);
+    web.getSettings().setAllowUniversalAccessFromFileURLs(false);
+    web.setWebViewClient(new android.webkit.WebViewClient() {
+      @Override
+      public boolean shouldOverrideUrlLoading(android.webkit.WebView view,
+          android.webkit.WebResourceRequest request) {
+        return true;
+      }
+    });
+    web.addJavascriptInterface(new Object() {
+      @android.webkit.JavascriptInterface
+      public void pay(String eventId) {
+        if (eventId == null || !eventId.matches("demo-payment-[a-f0-9]{32}")) return;
+        network.execute(() -> {
+          boolean sent = false;
+          try {
+            client().sendDemoPayment(eventId);
+            sent = true;
+          } catch (IOException ignored) {
+            // The kiosk keeps the cart and event ID for a retry.
+          }
+          boolean accepted = sent;
+          ui(() -> web.evaluateJavascript("finishCheckout(" + accepted + ")", null));
+        });
+      }
 
-    Button assistant = primaryButton("AI에게 질문");
-    assistant.setOnClickListener(view -> showAssistant());
-    box.addView(assistant, wide(74));
-    gap(box, 14);
-    Button inquiry = secondaryButton("점주에게 도움 요청");
-    inquiry.setOnClickListener(view -> showInquiry());
-    box.addView(inquiry, wide(64));
-    gap(box, 14);
-    Button voice = secondaryButton("음성 안내 듣기");
-    voice.setOnClickListener(view -> showVoiceGuide());
-    box.addView(voice, wide(68));
-    gap(box, 24);
-
-    PendingInquiry pending = session.pendingInquiry();
-    if (pending != null) {
-      Button resume = secondaryButton("보낸 문의 확인");
-      resume.setOnClickListener(view -> showWaiting(pending, "점주의 답변을 기다리고 있어요."));
-      box.addView(resume, wide(60));
-      gap(box, 20);
-    }
-
-    connectionView = text(connectionSummary(), 15);
-    connectionView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    box.addView(connectionView);
-    gap(box, 28);
-    Button settings = secondaryButton("개발자 설정");
-    settings.setOnClickListener(view -> showSettings());
-    box.addView(settings, wide(56));
-    setPage(box);
+      @android.webkit.JavascriptInterface
+      public void open(String action) {
+        ui(() -> {
+          switch (action) {
+            case "assistant":
+            case "location": showAssistant(); break;
+            case "inquiry": showInquiry(); break;
+            case "voice": showVoiceGuide(); break;
+            case "settings": showSettings(); break;
+            default: break;
+          }
+        });
+      }
+    }, "Keeper");
+    setContentView(web);
+    web.loadUrl("file:///android_asset/kiosk/index.html");
+    enterImmersiveMode();
   }
+
 
   private void showAssistant() {
     LinearLayout box = page();
-    addHeader(box, "AI 매장 안내", this::showHome);
-    box.addView(text("궁금한 내용을 말하거나 입력해 주세요", 24));
+    addHeader(box, "AI Store Assistant", this::showHome);
+    box.addView(text("Speak or type a question", 24));
     gap(box, 18);
     EditText question = new EditText(this);
     question.setTextSize(20);
     question.setTextColor(INK);
-    question.setHint("예: 영업시간이 어떻게 되나요?");
+    question.setHint("Example: What are the opening hours?");
     question.setGravity(Gravity.TOP);
     question.setMinLines(3);
     question.setMaxLines(5);
     question.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
     box.addView(question, wide(130));
     gap(box, 14);
-    TextView state = text("매장에 저장된 안내에서 답을 찾습니다.", 16);
+    TextView state = text("Answers come from saved store information.", 16);
     state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     box.addView(state);
     gap(box, 14);
-    Button voice = secondaryButton("음성으로 질문");
+    Button voice = secondaryButton("Ask by Voice");
     voice.setOnClickListener(view -> requestSpeech(question, state));
     box.addView(voice, wide(60));
     gap(box, 12);
-    Button ask = primaryButton("질문 보내기");
+    Button ask = primaryButton("Send Question");
     ask.setOnClickListener(view -> submitAssistantQuestion(question, state, ask));
     box.addView(ask, wide(68));
     speechQuestion = question;
@@ -203,18 +221,18 @@ public final class MainActivity extends Activity {
   private void submitAssistantQuestion(EditText question, TextView state, Button submit) {
     String value = question.getText().toString().trim();
     if (value.isEmpty()) {
-      question.setError("질문을 입력해 주세요.");
+      question.setError("Enter a question.");
       return;
     }
     if (value.length() > 500) {
-      question.setError("질문은 500자 이내로 입력해 주세요.");
+      question.setError("Use up to 500 characters.");
       return;
     }
     AssistantRequestGuard.Token request = assistantRequests.begin();
     if (request == null) return;
     question.setEnabled(false);
     submit.setEnabled(false);
-    state.setText("답변을 찾고 있어요.");
+    state.setText("Looking for an answer...");
     network.execute(
         () -> {
           try {
@@ -240,16 +258,16 @@ public final class MainActivity extends Activity {
     synchronized (session) {
       inquiry =
           session.beginOrResume(
-              "AI 답변이 필요한 문의", question, OffsetDateTime.now().toString());
+              "Store Assistance Request", question, OffsetDateTime.now().toString());
     }
-    showWaiting(inquiry, "AI가 확실히 답할 수 없어 점주에게 전달하고 있어요.");
+    showWaiting(inquiry, "The question needs the store owner. Forwarding it now.");
     sendInquiry(inquiry);
   }
 
   private void showAssistantAnswer(String question, AssistantReply reply) {
     LinearLayout box = page();
-    addHeader(box, "AI 답변", this::showHome);
-    box.addView(text("질문", 15));
+    addHeader(box, "AI Answer", this::showHome);
+    box.addView(text("Question", 15));
     gap(box, 6);
     box.addView(text(question, 19));
     gap(box, 20);
@@ -262,20 +280,20 @@ public final class MainActivity extends Activity {
     TextView state = text(ttsState, 15);
     box.addView(state);
     gap(box, 12);
-    Button replay = primaryButton("다시 듣기");
+    Button replay = primaryButton("Replay");
     replay.setEnabled(ttsReady);
     replay.setOnClickListener(view -> speak(reply.answer, state));
     box.addView(replay, wide(64));
     gap(box, 12);
-    Button stop = secondaryButton("음성 중지");
+    Button stop = secondaryButton("Stop Audio");
     stop.setOnClickListener(
         view -> {
           tts.stop();
-          state.setText("음성 재생을 중지했습니다.");
+          state.setText("Audio stopped.");
         });
     box.addView(stop, wide(58));
     gap(box, 12);
-    Button another = secondaryButton("다른 질문하기");
+    Button another = secondaryButton("Ask Another Question");
     another.setOnClickListener(view -> showAssistant());
     box.addView(another, wide(58));
     setPage(box);
@@ -287,11 +305,11 @@ public final class MainActivity extends Activity {
     speechState = state;
     speechPage = assistantRequests.currentPage();
     if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-      state.setText("이 기기에서는 음성 인식을 사용할 수 없습니다. 글로 입력해 주세요.");
+      state.setText("Voice recognition is unavailable. Type your question.");
       return;
     }
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-      state.setText("음성 질문을 사용하려면 마이크 권한을 허용해 주세요.");
+      state.setText("Allow microphone access to ask by voice.");
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION_REQUEST);
       return;
     }
@@ -305,7 +323,7 @@ public final class MainActivity extends Activity {
     if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
       beginSpeechRecognition();
     } else {
-      speechState.setText("마이크 권한이 없어 음성 질문을 사용할 수 없습니다. 글로 입력해 주세요.");
+      speechState.setText("Microphone access is unavailable. Type your question.");
     }
   }
 
@@ -317,20 +335,20 @@ public final class MainActivity extends Activity {
     }
     Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
     intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-    speechState.setText("듣고 있어요. 질문을 말씀해 주세요.");
+    speechState.setText("Listening. Say your question.");
     speechRecognizer.startListening(intent);
   }
 
   private RecognitionListener speechListener() {
     return new RecognitionListener() {
-      @Override public void onReadyForSpeech(Bundle params) { if (speechState != null) speechState.setText("말씀해 주세요."); }
-      @Override public void onBeginningOfSpeech() { if (speechState != null) speechState.setText("질문을 듣고 있어요."); }
+      @Override public void onReadyForSpeech(Bundle params) { if (speechState != null) speechState.setText("Speak Now"); }
+      @Override public void onBeginningOfSpeech() { if (speechState != null) speechState.setText("Listening to your question..."); }
       @Override public void onRmsChanged(float rmsdB) {}
       @Override public void onBufferReceived(byte[] buffer) {}
-      @Override public void onEndOfSpeech() { if (speechState != null) speechState.setText("질문을 확인하고 있어요."); }
-      @Override public void onError(int error) { if (speechState != null) speechState.setText("음성을 인식하지 못했어요. 다시 말하거나 글로 입력해 주세요."); }
+      @Override public void onEndOfSpeech() { if (speechState != null) speechState.setText("Processing your question..."); }
+      @Override public void onError(int error) { if (speechState != null) speechState.setText("Voice recognition failed. Try again or type your question."); }
       @Override public void onPartialResults(Bundle partialResults) {}
       @Override public void onEvent(int eventType, Bundle params) {}
 
@@ -342,7 +360,7 @@ public final class MainActivity extends Activity {
             || !assistantRequests.isCurrentPage(speechPage)) return;
         List<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (matches == null || matches.isEmpty() || matches.get(0).trim().isEmpty()) {
-          speechState.setText("음성을 인식하지 못했어요. 글로 입력해 주세요.");
+          speechState.setText("Voice recognition failed. Type your question.");
           return;
         }
         speechQuestion.setText(matches.get(0));
@@ -353,30 +371,30 @@ public final class MainActivity extends Activity {
 
   private void showInquiry() {
     LinearLayout box = page();
-    addHeader(box, "도움 요청", this::showHome);
-    box.addView(text("문의 종류", 16));
+    addHeader(box, "Get Help", this::showHome);
+    box.addView(text("Inquiry Type", 16));
     Spinner categories = new Spinner(this);
-    String[] labels = {"결제 문제", "출입 문제", "상품 문의", "기타 도움"};
+    String[] labels = {"Payment Issue", "Access Issue", "Product Question", "Other Help"};
     categories.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
     box.addView(categories, wide(58));
     gap(box, 18);
-    box.addView(text("상황을 간단히 적어 주세요", 16));
+    box.addView(text("Briefly describe the issue", 16));
     EditText message = new EditText(this);
     message.setTextSize(20);
     message.setTextColor(INK);
-    message.setHint("예: 결제했는데 문이 열리지 않아요");
+    message.setHint("Example: I paid, but the door is locked.");
     message.setGravity(Gravity.TOP);
     message.setMinLines(4);
     message.setMaxLines(6);
     message.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
     box.addView(message, wide(150));
     gap(box, 20);
-    Button send = primaryButton("점주에게 보내기");
+    Button send = primaryButton("Send to Store Owner");
     send.setOnClickListener(
         view -> {
           String body = message.getText().toString().trim();
           if (body.isEmpty()) {
-            message.setError("상황을 입력해 주세요.");
+            message.setError("Describe the issue.");
             return;
           }
           PendingInquiry inquiry;
@@ -385,7 +403,7 @@ public final class MainActivity extends Activity {
                 session.beginOrResume(
                     labels[categories.getSelectedItemPosition()], body, OffsetDateTime.now().toString());
           }
-          showWaiting(inquiry, "문의 내용을 보내고 있어요.");
+          showWaiting(inquiry, "Sending your inquiry...");
           sendInquiry(inquiry);
         });
     box.addView(send, wide(68));
@@ -394,8 +412,8 @@ public final class MainActivity extends Activity {
 
   private void showWaiting(PendingInquiry inquiry, String state) {
     LinearLayout box = page();
-    addHeader(box, "문의 접수", this::showHome);
-    box.addView(text("점주에게 문의를 전달했어요", 28));
+    addHeader(box, "Inquiry Received", this::showHome);
+    box.addView(text("Your inquiry was sent to the owner.", 28));
     gap(box, 16);
     box.addView(text(inquiry.category, 17));
     gap(box, 8);
@@ -408,10 +426,10 @@ public final class MainActivity extends Activity {
     waitingView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
     box.addView(waitingView);
     gap(box, 18);
-    Button retry = secondaryButton("전송 다시 시도");
+    Button retry = secondaryButton("Try Sending Again");
     retry.setOnClickListener(
         view -> {
-          waitingView.setText("같은 문의 번호로 다시 보내고 있어요.");
+          waitingView.setText("Retrying the original inquiry...");
           sendInquiry(inquiry);
         });
     box.addView(retry, wide(60));
@@ -428,19 +446,19 @@ public final class MainActivity extends Activity {
                   if (waitingView != null) {
                     waitingView.setText(
                         "duplicate".equals(result)
-                            ? "문의가 이미 접수되어 답변을 기다리고 있어요."
-                            : "문의가 접수됐어요. 점주의 답변을 기다리고 있어요.");
+                            ? "Your inquiry was already received. Waiting for a reply."
+                            : "Inquiry received. Waiting for the owner to reply.");
                   }
                 });
           } catch (IOException error) {
-            ui(() -> updateWaiting("전송하지 못했어요. 설정을 확인한 뒤 다시 시도해 주세요.\n" + error.getMessage()));
+            ui(() -> updateWaiting("Send failed. Check your settings and try again.\n" + error.getMessage()));
           }
         });
   }
 
   private void showReply(ReplyMessage reply) {
     LinearLayout box = page();
-    box.addView(text("점주 답변이 도착했어요", 30));
+    box.addView(text("New Reply from the Store Owner", 30));
     gap(box, 20);
     TextView body = text(reply.body, 26);
     body.setPadding(dp(24), dp(24), dp(24), dp(24));
@@ -453,12 +471,12 @@ public final class MainActivity extends Activity {
     TextView speech = text(ttsState, 15);
     box.addView(speech);
     gap(box, 12);
-    Button listen = primaryButton("답변 음성으로 듣기");
+    Button listen = primaryButton("Listen to Reply");
     listen.setEnabled(ttsReady);
     listen.setOnClickListener(view -> speak(reply.body, speech));
     box.addView(listen, wide(64));
     gap(box, 12);
-    Button home = secondaryButton("처음 화면으로");
+    Button home = secondaryButton("Return to Start");
     home.setOnClickListener(view -> showHome());
     box.addView(home, wide(60));
     setPage(box);
@@ -477,10 +495,10 @@ public final class MainActivity extends Activity {
 
   private void showVoiceGuide() {
     LinearLayout box = page();
-    addHeader(box, "음성 안내", this::showHome);
+    addHeader(box, "Voice Guidance", this::showHome);
     TextView sentence =
         text(
-            "안녕하세요. 키퍼 무인매장 안내 시스템입니다. 도움이 필요하시면 화면의 도움 요청 버튼을 눌러주세요.",
+            "Welcome. This is the Keeper store assistant. Tap Get Help if you need assistance.",
             25);
     sentence.setPadding(dp(20), dp(20), dp(20), dp(20));
     sentence.setBackgroundColor(Color.WHITE);
@@ -490,21 +508,21 @@ public final class MainActivity extends Activity {
     state.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     box.addView(state);
     gap(box, 18);
-    Button play = primaryButton("안내 듣기");
+    Button play = primaryButton("Play Guide");
     play.setEnabled(ttsReady);
     play.setOnClickListener(view -> speak(sentence.getText().toString(), state));
     box.addView(play, wide(64));
     gap(box, 12);
-    Button replay = secondaryButton("다시 듣기");
+    Button replay = secondaryButton("Replay");
     replay.setEnabled(ttsReady);
     replay.setOnClickListener(view -> tts.replay(preferences.volume(), ttsListener(state)));
     box.addView(replay, wide(58));
     gap(box, 12);
-    Button stop = secondaryButton("재생 중지");
+    Button stop = secondaryButton("Stop Playback");
     stop.setOnClickListener(
         view -> {
           tts.stop();
-          state.setText("음성 재생을 중지했습니다.");
+          state.setText("Audio stopped.");
         });
     box.addView(stop, wide(58));
     setPage(box);
@@ -533,7 +551,7 @@ public final class MainActivity extends Activity {
 
       @Override
       public void onComplete(File audio) {
-        state.setText("음성을 만들었습니다. 재생을 시작합니다.");
+        state.setText("Audio ready. Starting playback.");
       }
 
       @Override
@@ -546,40 +564,40 @@ public final class MainActivity extends Activity {
 
   private void showSettings() {
     LinearLayout box = page();
-    addHeader(box, "개발자 설정", this::showHome);
-    box.addView(text("서버 주소", 15));
-    EditText server = input(preferences.serverUrl(), "예: http://192.168.0.10:8000");
+    addHeader(box, "Developer Settings", this::showHome);
+    box.addView(text("Server Address", 15));
+    EditText server = input(preferences.serverUrl(), "Example: http://192.168.0.10:8000");
     server.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     box.addView(server, wide(56));
     gap(box, 14);
-    box.addView(text("기기 키", 15));
-    EditText key = input(preferences.deviceKey(), "점주 앱에서 발급한 기기 키");
+    box.addView(text("Device Key", 15));
+    EditText key = input(preferences.deviceKey(), "Device key issued by the Owner App");
     key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
     box.addView(key, wide(56));
     gap(box, 18);
-    TextView testState = text("기기 ID: " + preferences.deviceId(), 13);
+    TextView testState = text("Device ID: " + preferences.deviceId(), 13);
     testState.setTextIsSelectable(true);
     box.addView(testState);
     gap(box, 12);
-    Button test = secondaryButton("연결 테스트");
+    Button test = secondaryButton("Test Connection");
     test.setOnClickListener(
         view -> {
-          testState.setText("서버 연결을 확인하고 있어요.");
+          testState.setText("Checking server connection...");
           network.execute(
               () -> {
                 try {
                   new KeeperApiClient(
                           server.getText().toString(), key.getText().toString(), preferences.deviceId())
                       .heartbeat();
-                  ui(() -> testState.setText("연결 성공 · 기기 ID: " + preferences.deviceId()));
+                  ui(() -> testState.setText("Connected · Device ID: " + preferences.deviceId()));
                 } catch (IOException error) {
-                  ui(() -> testState.setText("연결 실패 · " + error.getMessage()));
+                  ui(() -> testState.setText("Connection failed · " + error.getMessage()));
                 }
               });
         });
     box.addView(test, wide(58));
     gap(box, 22);
-    box.addView(text("목소리", 15));
+    box.addView(text("Voice", 15));
     Spinner voice = new Spinner(this);
     String[] voices = {"F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"};
     voice.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, voices));
@@ -588,22 +606,22 @@ public final class MainActivity extends Activity {
     }
     box.addView(voice, wide(54));
     gap(box, 12);
-    TextView speedLabel = text(String.format(Locale.KOREA, "읽기 속도 %.1f배", preferences.speed()), 15);
+    TextView speedLabel = text(String.format(Locale.US, "Speech speed %.1fx", preferences.speed()), 15);
     box.addView(speedLabel);
     SeekBar speed = new SeekBar(this);
     speed.setMax(4);
     speed.setProgress(Math.round((preferences.speed() - 0.8f) * 5));
-    speed.setOnSeekBarChangeListener(seekListener(value -> speedLabel.setText(String.format(Locale.KOREA, "읽기 속도 %.1f배", 0.8f + value * 0.2f))));
+    speed.setOnSeekBarChangeListener(seekListener(value -> speedLabel.setText(String.format(Locale.US, "Speech speed %.1fx", 0.8f + value * 0.2f))));
     box.addView(speed, wide(50));
-    TextView volumeLabel = text("음량 " + Math.round(preferences.volume() * 100) + "%", 15);
+    TextView volumeLabel = text("Volume " + Math.round(preferences.volume() * 100) + "%", 15);
     box.addView(volumeLabel);
     SeekBar volume = new SeekBar(this);
     volume.setMax(10);
     volume.setProgress(Math.round(preferences.volume() * 10));
-    volume.setOnSeekBarChangeListener(seekListener(value -> volumeLabel.setText("음량 " + value * 10 + "%")));
+    volume.setOnSeekBarChangeListener(seekListener(value -> volumeLabel.setText("Volume " + value * 10 + "%")));
     box.addView(volume, wide(50));
     gap(box, 18);
-    Button save = primaryButton("설정 저장");
+    Button save = primaryButton("Save Settings");
     save.setOnClickListener(
         view -> {
           preferences.saveConnection(server.getText().toString(), key.getText().toString());
@@ -613,7 +631,7 @@ public final class MainActivity extends Activity {
         });
     box.addView(save, wide(64));
     gap(box, 22);
-    box.addView(text("앱 버전 1.0.0-demo · Android 8.0 이상\n" + ttsState, 13));
+    box.addView(text("App version 1.0.0-demo · Android 8.0 or later\n" + ttsState, 13));
     setPage(box);
   }
 
@@ -639,7 +657,7 @@ public final class MainActivity extends Activity {
   private void pollReplies() {
     if (destroyed) return;
     if (!preferences.isConfigured()) {
-      updateConnection("연결 설정이 필요합니다.");
+      updateConnection("Set up the connection first.");
       main.postDelayed(poll, POLL_MS);
       return;
     }
@@ -650,10 +668,10 @@ public final class MainActivity extends Activity {
             KeeperApiClient client = client();
             syncVoice(client);
             List<ReplyMessage> replies = client.pullReplies();
-            ui(() -> updateConnection("서버 연결됨 · 답변 확인 중"));
+            ui(() -> updateConnection("Connected · Checking for replies"));
             for (ReplyMessage reply : replies) handleReply(reply);
           } catch (IOException error) {
-            ui(() -> updateConnection("서버 연결 안 됨 · " + error.getMessage()));
+            ui(() -> updateConnection("Check the server connection."));
           } finally {
             if (!destroyed) main.postDelayed(poll, POLL_MS);
           }
@@ -717,12 +735,12 @@ public final class MainActivity extends Activity {
   }
 
   private String connectionSummary() {
-    return preferences.isConfigured() ? "서버 연결을 확인하고 있어요." : "사용 전 개발자 설정에서 서버와 기기 키를 입력해 주세요.";
+    return preferences.isConfigured() ? "Checking server connection..." : "Set the server address and device key in Developer Settings.";
   }
 
   private String formatTime(String value) {
     if (value == null || value.isEmpty()) return "";
-    return "보낸 시각 " + value.replace('T', ' ').replace("+09:00", "");
+    return "Sent at " + value.replace('T', ' ').replace("+09:00", "");
   }
 
   private void ui(Runnable action) {
@@ -750,10 +768,56 @@ public final class MainActivity extends Activity {
     enterImmersiveMode();
   }
 
+  private void setHomePage(LinearLayout box) {
+    assistantRequests.openPage();
+    setContentView(box);
+    enterImmersiveMode();
+  }
+
+  private TextView statusPill(String label, boolean active) {
+    TextView pill = text(label, 15);
+    pill.setTextColor(active ? GREEN : MUTED);
+    pill.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    pill.setGravity(Gravity.CENTER);
+    pill.setPadding(dp(18), 0, dp(18), 0);
+    pill.setBackground(roundedBackground(active ? PALE_GREEN : Color.WHITE, BORDER, 24));
+    return pill;
+  }
+
+  private Button homeCard(String label, boolean primary) {
+    Button button = new Button(this);
+    button.setText(label);
+    button.setTextSize(20);
+    button.setTextColor(primary ? Color.WHITE : NAVY);
+    button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+    button.setAllCaps(false);
+    button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+    button.setPadding(dp(28), dp(22), dp(28), dp(22));
+    button.setLineSpacing(dp(8), 1f);
+    button.setBackground(
+        roundedBackground(primary ? GREEN : Color.WHITE, primary ? GREEN : BORDER, 22));
+    button.setElevation(dp(primary ? 8 : 3));
+    return button;
+  }
+
+  private LinearLayout.LayoutParams homeCardParams(int start, int end) {
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
+    params.setMargins(dp(start), 0, dp(end), 0);
+    return params;
+  }
+
+  private GradientDrawable roundedBackground(int fill, int stroke, int radius) {
+    GradientDrawable background = new GradientDrawable();
+    background.setColor(fill);
+    background.setCornerRadius(dp(radius));
+    background.setStroke(dp(1), stroke);
+    return background;
+  }
+
   private void addHeader(LinearLayout box, String title, Runnable back) {
     LinearLayout row = new LinearLayout(this);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    Button button = secondaryButton("← 처음으로");
+    Button button = secondaryButton("← Back to Start");
     button.setOnClickListener(view -> back.run());
     row.addView(button, new LinearLayout.LayoutParams(dp(145), dp(54)));
     TextView heading = text(title, 27);

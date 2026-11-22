@@ -41,16 +41,16 @@ const WAITING: Integration = { status: 'waiting', lastSeenAt: null }
 const OFFLINE: Integration = { status: 'offline', lastSeenAt: '2026-10-23T12:30:00+09:00' }
 
 const CAMERAS: Camera[] = [
-  { id: 'one', name: '카메라 01', location: '입구', status: 'connected' },
-  { id: 'two', name: '카메라 02', location: '진열대', status: 'disconnected' },
+  { id: 'one', name: 'Camera 01', location: '입구', status: 'connected' },
+  { id: 'two', name: 'Camera 02', location: '진열대', status: 'disconnected' },
 ]
 
 function makeAlert(id: string, occurredAt: string, confirmed = false): AlertItem {
   return {
     id,
     kind: 'product',
-    product: '초코 아이스크림',
-    label: '이상 행동 감지',
+    product: 'Chocolate Ice Cream',
+    label: 'Unusual Activity Detection',
     tone: 'red',
     title: `알림 ${id}`,
     occurredAt,
@@ -72,7 +72,7 @@ function makeDoorAlert(overrides: { openedAt?: string; closedAt?: string | null;
 }
 
 function makeMovementAlert(unpaid: boolean): AlertItem {
-  return { ...makeAlert('move', '2026-10-23T14:08:00+09:00'), kind: 'movement', from: '입구', to: '냉동고', unpaid }
+  return { ...makeAlert('move', '2026-10-23T14:08:00+09:00'), kind: 'movement', from: '입구', to: 'Freezer', unpaid }
 }
 
 function makeInquiry(id: string, overrides: Partial<Inquiry> = {}): Inquiry {
@@ -102,11 +102,11 @@ describe('회원가입 입력 검사', () => {
   })
 
   test('매장 이름이 비어 있으면 오류다', () => {
-    expect(getSignupError({ ...valid, storeName: '   ' })).toContain('매장 이름')
+    expect(getSignupError({ ...valid, storeName: '   ' })).toContain('store name')
   })
 
   test.each(['', 'not-an-email', 'a@b', 'a b@keeper.test'])('이메일 "%s"은 오류다', (email) => {
-    expect(getSignupError({ ...valid, email })).toContain('이메일')
+    expect(getSignupError({ ...valid, email })).toContain('email address')
   })
 
   test('앞뒤 공백이 있는 이메일은 허용한다', () => {
@@ -114,12 +114,12 @@ describe('회원가입 입력 검사', () => {
   })
 
   test('비밀번호는 8자부터 허용한다', () => {
-    expect(getSignupError({ ...valid, password: '1234567', passwordConfirm: '1234567' })).toContain('8자')
+    expect(getSignupError({ ...valid, password: '1234567', passwordConfirm: '1234567' })).toContain('8 characters')
     expect(getSignupError({ ...valid, password: '12345678', passwordConfirm: '12345678' })).toBeNull()
   })
 
   test('비밀번호 확인이 다르면 오류다', () => {
-    expect(getSignupError({ ...valid, passwordConfirm: 'different-password' })).toContain('서로 다릅니다')
+    expect(getSignupError({ ...valid, passwordConfirm: 'different-password' })).toContain('Passwords do not match')
   })
 })
 
@@ -167,11 +167,11 @@ describe('홈 집계', () => {
   test('카메라 수와 최근 감지 시각을 문구로 만든다', () => {
     const alerts = [makeAlert('old', '2026-10-23T09:00:00+09:00'), makeAlert('new', '2026-10-23T14:32:00+09:00')]
 
-    expect(getHomeCaption(CAMERAS, alerts, NOW)).toBe('카메라 1대 연결 · 최근 감지 오후 2:32')
+    expect(getHomeCaption(CAMERAS, alerts, NOW)).toBe('1 connected camera · Last detection 2:32 PM')
   })
 
   test('감지 기록이 없으면 없다고 말한다', () => {
-    expect(getHomeCaption([], [], NOW)).toBe('카메라 0대 연결 · 감지 기록 없음')
+    expect(getHomeCaption([], [], NOW)).toBe('0 connected cameras · No detections')
   })
 })
 
@@ -181,19 +181,19 @@ describe('카메라 표시', () => {
   })
 
   test('전부 연결되면 연결 대수만 말한다', () => {
-    expect(getCameraCaption([CAMERAS[0]])).toBe('카메라 1대가 연결되어 있습니다.')
+    expect(getCameraCaption([CAMERAS[0]])).toBe('1 camera connected.')
   })
 
   test('끊긴 카메라가 있으면 전체 대수도 말한다', () => {
-    expect(getCameraCaption(CAMERAS)).toBe('카메라 2대 중 1대가 연결되어 있습니다.')
+    expect(getCameraCaption(CAMERAS)).toBe('1 of 2 cameras connected.')
   })
 
   test('카메라가 없으면 없다고 말한다', () => {
-    expect(getCameraCaption([])).toBe('등록된 카메라가 없습니다.')
+    expect(getCameraCaption([])).toBe('No cameras registered.')
   })
 
   test('위치와 이름을 함께 보여준다', () => {
-    expect(getCameraLabel(CAMERAS, 'two')).toBe('진열대 · 카메라 02')
+    expect(getCameraLabel(CAMERAS, 'two')).toBe('진열대 · Camera 02')
   })
 
   test('사라진 카메라는 관리용 앱이 보낸 번호를 그대로 보여준다', () => {
@@ -239,13 +239,13 @@ describe('확인 처리', () => {
 
 describe('관리용 앱 연결 상태', () => {
   test('연결 전, 정상, 끊김을 서로 다른 배지로 보여준다', () => {
-    expect(getIntegrationBadge(WAITING)).toEqual({ label: '연동 대기', tone: 'orange' })
-    expect(getIntegrationBadge(ONLINE)).toEqual({ label: '운영 중', tone: 'green' })
-    expect(getIntegrationBadge(OFFLINE)).toEqual({ label: '연결 확인 필요', tone: 'red' })
+    expect(getIntegrationBadge(WAITING)).toEqual({ label: 'Waiting for Connection', tone: 'orange' })
+    expect(getIntegrationBadge(ONLINE)).toEqual({ label: 'Online', tone: 'green' })
+    expect(getIntegrationBadge(OFFLINE)).toEqual({ label: 'Check Connection', tone: 'red' })
   })
 
   test('연결 전에는 집계를 시작하지 않았다고 안내한다', () => {
-    expect(getIntegrationNotice(WAITING, NOW)).toContain('집계를 시작하지 않았습니다')
+    expect(getIntegrationNotice(WAITING, NOW)).toContain('Tracking will start')
   })
 
   test('정상일 때는 안내가 없다', () => {
@@ -253,13 +253,13 @@ describe('관리용 앱 연결 상태', () => {
   })
 
   test('끊기면 마지막 수신 시각을 알려준다', () => {
-    expect(getIntegrationNotice(OFFLINE, NOW)).toContain('마지막 수신(오후 12:30)')
+    expect(getIntegrationNotice(OFFLINE, NOW)).toContain('since 12:30 PM')
   })
 
   test('어제 끊겼으면 날짜도 함께 알려준다', () => {
     const yesterday: Integration = { status: 'offline', lastSeenAt: '2026-10-22T23:10:00+09:00' }
 
-    expect(getIntegrationNotice(yesterday, NOW)).toContain('마지막 수신(10.22 오후 11:10)')
+    expect(getIntegrationNotice(yesterday, NOW)).toContain('since Oct 22 11:10 PM')
   })
 
   test('마지막 수신 시각을 모르면 시각 없는 안내를 만들지 않는다', () => {
@@ -267,7 +267,7 @@ describe('관리용 앱 연결 상태', () => {
   })
 })
 
-describe('최근 감지', () => {
+describe('Recent Detections', () => {
   test('알림을 최신순으로 다섯 건까지 보여준다', () => {
     const alerts = ['08', '14', '12', '13', '10', '09'].map((hour) =>
       makeAlert(hour, `2026-10-23T${hour}:00:00+09:00`),
@@ -285,27 +285,27 @@ describe('최근 감지', () => {
 
 describe('알림 상태', () => {
   test('확인 전에는 확인 필요로 표시한다', () => {
-    expect(getAlertStatus(makeAlert('a', '2026-10-23T09:00:00+09:00'))).toEqual({ label: '확인 필요', done: false })
+    expect(getAlertStatus(makeAlert('a', '2026-10-23T09:00:00+09:00'))).toEqual({ label: 'To Review', done: false })
   })
 
   test('확인한 알림은 확인 완료로 표시한다', () => {
     const alert = { ...makeAlert('a', '2026-10-23T09:00:00+09:00', true), resolution: 'confirmed' as const }
 
-    expect(getAlertStatus(alert)).toEqual({ label: '확인 완료', done: true })
+    expect(getAlertStatus(alert)).toEqual({ label: 'Reviewed', done: true })
   })
 
   test('정상 행동으로 판단한 알림은 그렇게 표시한다', () => {
     const alert = { ...makeAlert('a', '2026-10-23T09:00:00+09:00', true), resolution: 'normal' as const }
 
-    expect(getAlertStatus(alert)).toEqual({ label: '정상 행동', done: true })
+    expect(getAlertStatus(alert)).toEqual({ label: 'Normal Activity', done: true })
   })
 
   test('판단을 기록하기 전에 확인한 알림도 확인 완료로 표시한다', () => {
-    expect(getAlertStatus(makeAlert('a', '2026-10-23T09:00:00+09:00', true)).label).toBe('확인 완료')
+    expect(getAlertStatus(makeAlert('a', '2026-10-23T09:00:00+09:00', true)).label).toBe('Reviewed')
   })
 })
 
-describe('알림 목록', () => {
+describe('Alerts', () => {
   const alerts = [
     makeAlert('past-done', '2026-10-22T09:00:00+09:00', true),
     makeAlert('past-todo', '2026-10-22T10:00:00+09:00'),
@@ -325,7 +325,7 @@ describe('알림 목록', () => {
   test('날짜별로 묶고 오늘은 오늘이라고 표시한다', () => {
     const groups = groupAlertsByDay(getVisibleAlerts(alerts, NOW), NOW)
 
-    expect(groups.map((group) => group.label)).toEqual(['오늘 · 10월 23일', '10월 22일'])
+    expect(groups.map((group) => group.label)).toEqual(['Today · Oct 23', 'Oct 22'])
     expect(groups[0].alerts.map((alert) => alert.id)).toEqual(['today-done'])
   })
 
@@ -338,35 +338,35 @@ describe('알림 목록', () => {
 
 describe('알림 설명', () => {
   test('미결제 상품 이동은 경로와 확인 요청을 말한다', () => {
-    expect(getAlertDescription(makeMovementAlert(true), NOW)).toBe('입구 → 냉동고 · 결제 확인이 필요해요.')
+    expect(getAlertDescription(makeMovementAlert(true), NOW)).toBe('입구 → Freezer · Please verify payment.')
   })
 
   test('결제된 상품 이동은 확인을 요청하지 않는다', () => {
-    expect(getAlertDescription(makeMovementAlert(false), NOW)).toBe('입구 → 냉동고 · 결제가 확인됐어요.')
+    expect(getAlertDescription(makeMovementAlert(false), NOW)).toBe('입구 → Freezer · Payment verified.')
   })
 
   test('열려 있는 문은 경과 시간을 말한다', () => {
-    expect(getAlertDescription(makeDoorAlert(), NOW)).toBe('문이 28분째 열려 있어요.')
+    expect(getAlertDescription(makeDoorAlert(), NOW)).toBe('Door open for 28 min.')
   })
 
   test('닫힌 문은 열려 있던 시간을 말한다', () => {
     const closed = makeDoorAlert({ closedAt: '2026-10-23T14:50:00+09:00' })
 
-    expect(getAlertDescription(closed, NOW)).toBe('문이 18분 열려 있다가 닫혔어요.')
+    expect(getAlertDescription(closed, NOW)).toBe('Door closed after 18 min.')
   })
 
   test('상품 훼손은 상품 이름을 말한다', () => {
-    expect(getAlertDescription(makeAlert('a', '2026-10-23T09:00:00+09:00'), NOW)).toBe('감지 상품: 초코 아이스크림')
+    expect(getAlertDescription(makeAlert('a', '2026-10-23T09:00:00+09:00'), NOW)).toBe('Detected item: Chocolate Ice Cream')
   })
 
   test('상품을 알아내지 못하면 그렇게 말한다', () => {
     const unknown: AlertItem = { ...makeAlert('a', '2026-10-23T09:00:00+09:00'), kind: 'product', product: null }
 
-    expect(getAlertDescription(unknown, NOW)).toBe('감지 상품: 상품 확인 불가')
+    expect(getAlertDescription(unknown, NOW)).toBe('Detected item: Item unidentified')
   })
 })
 
-describe('알림 상세', () => {
+describe('Alert Details', () => {
   function fact(alert: AlertItem, label: string) {
     return getAlertFacts(alert, CAMERAS, NOW).find((item) => item.label === label)?.value
   }
@@ -374,38 +374,38 @@ describe('알림 상세', () => {
   test('공통 정보를 보여준다', () => {
     const alert = makeAlert('a', '2026-10-23T14:32:00+09:00')
 
-    expect(fact(alert, '감지 시각')).toBe('10월 23일 오후 2:32')
-    expect(fact(alert, '카메라')).toBe('입구 · 카메라 01')
-    expect(fact(alert, '감지 유형')).toBe('상품 훼손')
-    expect(fact(alert, '처리 상태')).toBe('확인 필요')
+    expect(fact(alert, 'Event Time')).toBe('Oct 23 2:32 PM')
+    expect(fact(alert, 'Camera')).toBe('입구 · Camera 01')
+    expect(fact(alert, 'Event Type')).toBe('Product Damage')
+    expect(fact(alert, 'Review Status')).toBe('To Review')
   })
 
   test('상품 이동은 경로와 결제 상태를 보여준다', () => {
-    expect(fact(makeMovementAlert(true), '이동 경로')).toBe('입구 → 냉동고')
-    expect(fact(makeMovementAlert(true), '결제 상태')).toBe('미결제')
-    expect(fact(makeMovementAlert(false), '결제 상태')).toBe('결제 확인')
+    expect(fact(makeMovementAlert(true), 'Route')).toBe('입구 → Freezer')
+    expect(fact(makeMovementAlert(true), 'Payment Status')).toBe('Payment Unverified')
+    expect(fact(makeMovementAlert(false), 'Payment Status')).toBe('Payment Verified')
   })
 
   test('문 개방은 개방 시간과 허용 시간을 보여준다', () => {
-    expect(fact(makeDoorAlert(), '개방 시간')).toBe('28분 경과')
-    expect(fact(makeDoorAlert(), '허용 시간')).toBe('35분')
+    expect(fact(makeDoorAlert(), 'Time Open')).toBe('28 min elapsed')
+    expect(fact(makeDoorAlert(), 'Time Limit')).toBe('35 min')
   })
 
   test('상품 훼손은 상품을 보여주고 모르면 확인 불가로 표시한다', () => {
     const unknown: AlertItem = { ...makeAlert('a', '2026-10-23T09:00:00+09:00'), kind: 'product', product: null }
 
-    expect(fact(makeAlert('a', '2026-10-23T09:00:00+09:00'), '감지 상품')).toBe('초코 아이스크림')
-    expect(fact(unknown, '감지 상품')).toBe('상품 확인 불가')
+    expect(fact(makeAlert('a', '2026-10-23T09:00:00+09:00'), 'Detected Item')).toBe('Chocolate Ice Cream')
+    expect(fact(unknown, 'Detected Item')).toBe('Item unidentified')
   })
 
   test('의심 알림의 안내는 AI 결과만으로 단정하지 않는다고 말한다', () => {
-    expect(getAlertGuide(makeMovementAlert(true))).toContain('단정할 수는 없습니다')
-    expect(getAlertGuide(makeAlert('a', '2026-10-23T09:00:00+09:00'))).toContain('단정할 수는 없습니다')
+    expect(getAlertGuide(makeMovementAlert(true))).toContain('before drawing a conclusion')
+    expect(getAlertGuide(makeAlert('a', '2026-10-23T09:00:00+09:00'))).toContain('inspect the item before confirming damage')
   })
 
   test('결제된 이동과 문 개방은 각자의 안내를 보여준다', () => {
-    expect(getAlertGuide(makeMovementAlert(false))).toContain('결제가 확인된')
-    expect(getAlertGuide(makeDoorAlert())).toContain('문이 제대로 닫혔는지')
+    expect(getAlertGuide(makeMovementAlert(false))).toContain('payment was verified')
+    expect(getAlertGuide(makeDoorAlert())).toContain('Check that the door is closed')
   })
 })
 
@@ -425,13 +425,13 @@ describe('클립 확인 버튼', () => {
   })
 })
 
-describe('냉장고 문 개방', () => {
+describe('Fridge Door Open', () => {
   test('열려 있는 동안 현재 시각까지의 경과 시간을 보여준다', () => {
     expect(getDoorStatus(makeDoorAlert(), NOW)).toEqual({
       isOpen: true,
       elapsedMinutes: 28,
       progress: 80,
-      label: '28분 경과',
+      label: '28 min elapsed',
     })
   })
 
@@ -450,7 +450,7 @@ describe('냉장고 문 개방', () => {
   test('문이 닫히면 경과 시간이 멈춘다', () => {
     const closed = makeDoorAlert({ closedAt: '2026-10-23T14:50:00+09:00' })
 
-    expect(getDoorStatus(closed, NOW)).toMatchObject({ isOpen: false, elapsedMinutes: 18, label: '18분 개방 후 닫힘' })
+    expect(getDoorStatus(closed, NOW)).toMatchObject({ isOpen: false, elapsedMinutes: 18, label: 'Closed after 18 min' })
   })
 
   test('기기 시각이 개방 시각보다 빨라도 음수가 되지 않는다', () => {
@@ -479,7 +479,7 @@ describe('오늘의 클립', () => {
         alertId: 'noon',
         kind: 'product',
         title: '알림 noon',
-        time: '오후 12:00',
+        time: '12:00 PM',
         cameraId: 'one',
         duration: '00:20',
       },
@@ -488,7 +488,7 @@ describe('오늘의 클립', () => {
         alertId: 'morning',
         kind: 'product',
         title: '알림 morning',
-        time: '오전 9:00',
+        time: '9:00 AM',
         cameraId: 'one',
         duration: '00:10',
       },
@@ -513,11 +513,11 @@ describe('오늘의 클립', () => {
     const clip = { id: 'analysis-clip', alertId: analysis.id, duration: '00:10', mediaId: 'media-1' }
 
     expect(canViewClip(analysis, [clip])).toBe(true)
-    expect(getAlertDescription(analysis, NOW)).toContain('영상 확인이 필요해요')
-    expect(getAlertDescription(analysis, NOW)).not.toContain('결제가 확인')
-    expect(getAlertFacts(analysis, CAMERAS, NOW)).toContainEqual({ label: '결제 상태', value: '결제 데이터 없음' })
-    expect(getAlertFacts(analysis, CAMERAS, NOW)).toContainEqual({ label: '분석 신뢰도', value: '73%' })
-    expect(getAlertGuide(analysis)).toContain('결제 여부를 판정하지 않습니다')
+    expect(getAlertDescription(analysis, NOW)).toContain('Please review the video')
+    expect(getAlertDescription(analysis, NOW)).not.toContain('Payment verified')
+    expect(getAlertFacts(analysis, CAMERAS, NOW)).toContainEqual({ label: 'Payment Status', value: 'No Payment Data' })
+    expect(getAlertFacts(analysis, CAMERAS, NOW)).toContainEqual({ label: 'Confidence', value: '73%' })
+    expect(getAlertGuide(analysis)).toContain('Check the footage and payment records')
   })
 
   test('키오스크 결제 알림과 단일 인물이 연결되면 대상과 체류 시간을 보여준다', () => {
@@ -531,14 +531,14 @@ describe('오늘의 클립', () => {
       paymentEventId: 'pay-1',
     } as Extract<AlertItem, { kind: 'movement' }>
 
-    expect(getAlertDescription(paidAnalysis, NOW)).toContain('Human 1 · 결제가 확인됐어요')
-    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: '추적 대상', value: 'Human 1' })
-    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: '매장 체류', value: '00:13' })
+    expect(getAlertDescription(paidAnalysis, NOW)).toContain('Human 1 · Payment verified')
+    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: 'Tracked Person', value: 'Human 1' })
+    expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({ label: 'Dwell Time', value: '00:13' })
     expect(getAlertFacts(paidAnalysis, CAMERAS, NOW)).toContainEqual({
-      label: '결제 상태',
-      value: '결제 확인 (키오스크 알림)',
+      label: 'Payment Status',
+      value: 'Payment Verified (Kiosk)',
     })
-    expect(getAlertGuide(paidAnalysis)).toContain('키오스크 결제 알림')
+    expect(getAlertGuide(paidAnalysis)).toContain('A kiosk payment was linked')
   })
 
   test('영상 행동 감지는 근거와 신뢰도와 추적 대상을 보여준다', () => {
@@ -551,10 +551,10 @@ describe('오늘의 클립', () => {
       personId: 'Human 2',
     }
 
-    expect(getAlertDescription(behavior, NOW)).toBe('쓰러짐·눕기 의심 · Human 2 · 영상 확인이 필요해요.')
-    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: '분석 신뢰도', value: '86%' })
-    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: '추적 대상', value: 'Human 2' })
-    expect(getAlertGuide(behavior)).toContain('자동 감지 결과만으로 단정할 수 없습니다')
+    expect(getAlertDescription(behavior, NOW)).toBe('Possible Fall or Lying Down · Human 2 · Please review the video.')
+    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: 'Confidence', value: '86%' })
+    expect(getAlertFacts(behavior, CAMERAS, NOW)).toContainEqual({ label: 'Tracked Person', value: 'Human 2' })
+    expect(getAlertGuide(behavior)).toContain('Review the video to verify the alert')
   })
 
   test('영상 분석 기물 파손은 확정하지 않고 영상 확인을 요청한다', () => {
@@ -565,15 +565,15 @@ describe('오늘의 클립', () => {
       target: 'property',
       source: 'analysis',
       confidence: 0.62,
-      reason: '기물 파손 가능성이 감지되어 영상 확인이 필요합니다.',
+      reason: 'Possible property damage detected. Please review the video.',
       personId: 'Human 1',
     }
 
-    expect(getAlertDescription(damage, NOW)).toBe('기물 파손 가능성이 감지되어 영상 확인이 필요합니다.')
-    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: '감지 유형', value: '기물 파손' })
-    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: '판단', value: '영상 확인 필요 (파손 확정 아님)' })
-    expect(getAlertFacts(damage, CAMERAS, NOW)).not.toContainEqual({ label: '감지 상품', value: '상품 확인 불가' })
-    expect(getAlertGuide(damage)).toContain('실제 파손을 확정할 수 없으니')
+    expect(getAlertDescription(damage, NOW)).toBe('Possible property damage detected. Please review the video.')
+    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: 'Event Type', value: 'Property Damage' })
+    expect(getAlertFacts(damage, CAMERAS, NOW)).toContainEqual({ label: 'Assessment', value: 'Review Video (Damage Unconfirmed)' })
+    expect(getAlertFacts(damage, CAMERAS, NOW)).not.toContainEqual({ label: 'Detected Item', value: 'Item unidentified' })
+    expect(getAlertGuide(damage)).toContain('inspect the store to verify it')
   })
 
   test('관절 기반 쓰러짐은 판단 방식을 보여준다', () => {
@@ -587,8 +587,8 @@ describe('오늘의 클립', () => {
       detectionBasis: 'box_fallback',
     }
 
-    expect(getAlertDescription(lying, NOW)).toBe('쓰러짐·눕기 의심 · Human 2 · 영상 확인이 필요해요.')
-    expect(getAlertFacts(lying, CAMERAS, NOW)).toContainEqual({ label: '판단 방식', value: '사람 박스 비율 (낮은 신뢰도)' })
+    expect(getAlertDescription(lying, NOW)).toBe('Possible Fall or Lying Down · Human 2 · Please review the video.')
+    expect(getAlertFacts(lying, CAMERAS, NOW)).toContainEqual({ label: 'Detection Method', value: 'Bounding Box Ratio (Low Confidence)' })
   })
 
   test('퇴장 알림은 입장·퇴장·체류와 결제 연결을 보여준다', () => {
@@ -597,7 +597,7 @@ describe('오늘의 클립', () => {
       kind: 'behavior' as const,
       category: 'entrance_exit' as const,
       confidence: 1,
-      reason: '퇴장',
+      reason: 'Exit',
       personId: 'Human 1',
       enteredAtSeconds: 2,
       exitedAtSeconds: 33,
@@ -613,21 +613,21 @@ describe('오늘의 클립', () => {
     }
     const unpaid: AlertItem = { ...base, paymentStatus: 'unknown', exitStatus: 'payment_check_required' }
 
-    expect(getAlertDescription(paid, NOW)).toBe('Human 1 · 결제 완료 후 퇴장 · 체류 00:31')
+    expect(getAlertDescription(paid, NOW)).toBe('Human 1 · Exited after payment · Dwell 00:31')
     expect(getAlertFacts(paid, CAMERAS, NOW)).toEqual(
       expect.arrayContaining([
-        { label: '입장', value: '영상 00:02' },
-        { label: '퇴장', value: '영상 00:33' },
-        { label: '매장 체류', value: '00:31' },
-        { label: '마지막 위치', value: '출입구' },
-        { label: '결제 상태', value: '결제 완료 (키오스크 이벤트 kiosk-pay-1)' },
-        { label: '결제 연결', value: '영상 00:24' },
+        { label: 'Entry', value: 'Video 00:02' },
+        { label: 'Exit', value: 'Video 00:33' },
+        { label: 'Dwell Time', value: '00:31' },
+        { label: 'Last Location', value: '출입구' },
+        { label: 'Payment Status', value: 'Paid (kiosk event kiosk-pay-1)' },
+        { label: 'Payment Link', value: 'Video 00:24' },
       ]),
     )
-    expect(getAlertDescription(unpaid, NOW)).toBe('Human 1 · 결제 확인 필요 · 체류 00:31 · 영상 확인이 필요해요.')
-    expect(getAlertFacts(unpaid, CAMERAS, NOW)).toContainEqual({ label: '결제 상태', value: '결제 확인 필요' })
-    expect(getAlertGuide(unpaid)).toContain('영상만으로 절도를 확정할 수 없습니다')
-    expect(getAlertGuide(unpaid)).not.toContain('도난')
+    expect(getAlertDescription(unpaid, NOW)).toBe('Human 1 · Payment unverified · Dwell 00:31 · Please review the video.')
+    expect(getAlertFacts(unpaid, CAMERAS, NOW)).toContainEqual({ label: 'Payment Status', value: 'Verify Payment' })
+    expect(getAlertGuide(unpaid)).toContain('Review payment records and footage before drawing a conclusion')
+    expect(getAlertGuide(unpaid)).not.toContain('theft')
   })
 
   test('냉장고 문 알림은 기기와 문별 개방률 추정치를 보여준다', () => {
@@ -639,7 +639,7 @@ describe('오늘의 클립', () => {
       reason: '문 상태 확인이 필요합니다.',
       personId: null,
       applianceId: 'fridge-01',
-      applianceLabel: '음료 냉장고',
+      applianceLabel: 'Beverage Fridge',
       applianceType: 'display_fridge',
       doorId: 'door-01',
       openPercentage: 68,
@@ -649,12 +649,12 @@ describe('오늘의 클립', () => {
       ],
     }
 
-    expect(getAlertDescription(door, NOW)).toBe('음료 냉장고 door-01 · 개방률 추정 68% · 영상 확인이 필요해요.')
+    expect(getAlertDescription(door, NOW)).toBe('Beverage Fridge door-01 · Estimated opening 68% · Please review the video.')
     expect(getAlertFacts(door, CAMERAS, NOW)).toEqual(
       expect.arrayContaining([
-        { label: '기기', value: '음료 냉장고 (fridge-01)' },
-        { label: '문 door-01', value: '열림 · 개방률 추정 68% · 신뢰도 81%' },
-        { label: '문 door-02', value: '판단 불가 · 개방률 추정 판단 불가 · 신뢰도 0%' },
+        { label: 'Device', value: 'Beverage Fridge (fridge-01)' },
+        { label: 'Door door-01', value: 'Open · Estimated opening 68% · confidence 81%' },
+        { label: 'Door door-02', value: 'Unknown · Estimated opening Unknown · confidence 0%' },
       ]),
     )
     expect(getDoorOpenings(door).map((item) => item.percentage)).toEqual([68, null])
@@ -685,7 +685,7 @@ describe('선택 카메라', () => {
   })
 })
 
-describe('문의', () => {
+describe('Inquiries', () => {
   test('전체 문의와 점주 확인이 필요한 문의를 센다', () => {
     const inquiries = [
       makeInquiry('forwarded'),
@@ -700,29 +700,29 @@ describe('문의', () => {
   test('문의 상태를 고른다', () => {
     const reply = { id: 'r', body: '답변', sentAt: '2026-10-23T10:00:00+09:00', delivered: false }
 
-    expect(getInquiryState(makeInquiry('a'))).toEqual({ label: '확인 필요', done: false })
-    expect(getInquiryState(makeInquiry('b', { read: true }))).toEqual({ label: '확인 완료', done: true })
-    expect(getInquiryState(makeInquiry('c', { status: 'ai_resolved' }))).toEqual({ label: '답변 완료', done: true })
-    expect(getInquiryState(makeInquiry('d', { read: true, replies: [reply] }))).toEqual({ label: '답변 완료', done: true })
+    expect(getInquiryState(makeInquiry('a'))).toEqual({ label: 'To Review', done: false })
+    expect(getInquiryState(makeInquiry('b', { read: true }))).toEqual({ label: 'Reviewed', done: true })
+    expect(getInquiryState(makeInquiry('c', { status: 'ai_resolved' }))).toEqual({ label: 'Replied', done: true })
+    expect(getInquiryState(makeInquiry('d', { read: true, replies: [reply] }))).toEqual({ label: 'Replied', done: true })
   })
 
   test('시각과 응대 주체를 함께 보여준다', () => {
-    expect(getInquiryMeta(makeInquiry('a'), NOW)).toBe('오전 10:00 · 점주 전달')
-    expect(getInquiryMeta(makeInquiry('b', { status: 'ai_resolved' }), NOW)).toBe('오전 10:00 · AI 응대')
+    expect(getInquiryMeta(makeInquiry('a'), NOW)).toBe('10:00 AM · Sent to Owner')
+    expect(getInquiryMeta(makeInquiry('b', { status: 'ai_resolved' }), NOW)).toBe('10:00 AM · AI Answered')
   })
 
   test('고객의 말과 AI의 말을 구분한다', () => {
-    expect(parseTranscriptLine('고객: 문이 안 열려요')).toEqual({ sender: '고객', text: '문이 안 열려요', fromCustomer: true })
-    expect(parseTranscriptLine('AI: 전달했습니다')).toEqual({ sender: 'AI 상담', text: '전달했습니다', fromCustomer: false })
+    expect(parseTranscriptLine('고객: 문이 안 열려요')).toEqual({ sender: 'Customer', text: '문이 안 열려요', fromCustomer: true })
+    expect(parseTranscriptLine('AI: 전달했습니다')).toEqual({ sender: 'AI Assistant', text: '전달했습니다', fromCustomer: false })
   })
 
   test('보낸 사람이 없는 줄도 내용을 잃지 않는다', () => {
-    expect(parseTranscriptLine('시스템 기록입니다')).toEqual({ sender: '기록', text: '시스템 기록입니다', fromCustomer: false })
+    expect(parseTranscriptLine('시스템 기록입니다')).toEqual({ sender: 'Record', text: '시스템 기록입니다', fromCustomer: false })
   })
 
   test('내용 안의 콜론은 보낸 사람으로 착각하지 않는다', () => {
-    expect(parseTranscriptLine('고객: 오후 3:12에 결제했어요').text).toBe('오후 3:12에 결제했어요')
-    expect(parseTranscriptLine('아주 긴 문장으로 시작하는 줄입니다: 내용').sender).toBe('기록')
+    expect(parseTranscriptLine('고객: 3:12 PM에 결제했어요').text).toBe('3:12 PM에 결제했어요')
+    expect(parseTranscriptLine('아주 긴 문장으로 시작하는 줄입니다: 내용').sender).toBe('Record')
   })
 })
 
@@ -738,7 +738,7 @@ describe('새 소식 알림', () => {
       inquiries: [makeInquiry('q')],
     }
 
-    expect(getNewNotifications(empty, next)).toEqual(['알림 a', '알림 door', '새 고객 문의: 문의 q'])
+    expect(getNewNotifications(empty, next)).toEqual(['알림 a', '알림 door', 'New inquiry: 문의 q'])
   })
 
   test('이미 본 항목은 다시 알리지 않는다', () => {
@@ -751,8 +751,8 @@ describe('새 소식 알림', () => {
     const on = { ...empty, cameras: [CAMERAS[0]] }
     const off = { ...empty, cameras: [offline] }
 
-    expect(getNewNotifications(on, off)).toEqual(['입구 카메라 연결 끊김'])
-    expect(getNewNotifications(off, on)).toEqual(['입구 카메라 연결 복구'])
+    expect(getNewNotifications(on, off)).toEqual(['입구 camera disconnected'])
+    expect(getNewNotifications(off, on)).toEqual(['입구 camera reconnected'])
   })
 
   test('처음 연결된 카메라는 알리지 않는다', () => {
@@ -796,7 +796,7 @@ describe('리포트 기간', () => {
   })
 })
 
-describe('리포트', () => {
+describe('Reports', () => {
   const alerts = [
     makeAlert('before', '2026-10-16T23:59:00+09:00', true),
     makeAlert('first', '2026-10-17T00:00:00+09:00', true),
@@ -823,7 +823,7 @@ describe('리포트', () => {
   test('7일 추이는 요일별이고 이벤트가 없는 날도 포함한다', () => {
     const trend = getReportTrend(alerts, WEEK)
 
-    expect(trend.map((point) => point.label)).toEqual(['토', '일', '월', '화', '수', '목', '금'])
+    expect(trend.map((point) => point.label)).toEqual(['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'])
     expect(trend[1]).toMatchObject({ count: 0, ratio: 0 })
   })
 
@@ -845,7 +845,7 @@ describe('리포트', () => {
   test('오늘 추이는 4시간 단위 여섯 구간이다', () => {
     const day = { start: '2026-10-20', end: '2026-10-20' }
 
-    expect(getReportTrend(alerts, day).map((point) => point.label)).toEqual(['0시', '4시', '8시', '12시', '16시', '20시'])
+    expect(getReportTrend(alerts, day).map((point) => point.label)).toEqual(['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'])
     expect(total(day)).toBe(2)
   })
 
@@ -860,13 +860,13 @@ describe('리포트', () => {
     const month = getPresetPeriod(30, NOW)
     const trend = getReportTrend(alerts, month)
 
-    expect(trend.map((point) => point.label)).toEqual(['1주', '2주', '3주', '4주', '5주'])
+    expect(trend.map((point) => point.label)).toEqual(['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5'])
     expect(total(month)).toBe(getReportStats(alerts, month).detected)
   })
 
   test('8일부터 주 단위로 묶는다', () => {
     const period = { start: '2026-10-16', end: '2026-10-23' }
 
-    expect(getReportTrend(alerts, period).map((point) => point.label)).toEqual(['1주', '2주'])
+    expect(getReportTrend(alerts, period).map((point) => point.label)).toEqual(['Week 1', 'Week 2'])
   })
 })

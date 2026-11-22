@@ -264,8 +264,8 @@ def test_analysis_event_is_evidence_not_unpaid_claim():
     assert event["unpaid"] is False
     assert event["source"] == "analysis"
     assert event["confidence"] == 0.73
-    assert "결제" not in event["reason"]
-    assert "확인" in event["reason"]
+    assert "payment" not in event["reason"].lower()
+    assert "Review the video" in event["reason"]
 
 
 def test_analysis_event_reports_confirmed_payment_for_tracked_person():

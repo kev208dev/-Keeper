@@ -16,7 +16,7 @@ export function useNotifier(data: Dashboard | null, onToast: (message: string) =
     const messages = getNewNotifications(last, data)
     if (messages.length === 0) return
 
-    onToast(messages.length === 1 ? messages[0] : `새 소식 ${messages.length}건이 있어요`)
+    onToast(messages.length === 1 ? messages[0] : `${messages.length} new updates`)
     const settings = data.notificationSettings
     if (settings.sound) playChime()
     if (settings.push) messages.forEach(showSystemNotification)

@@ -15,10 +15,10 @@ export async function request(baseUrl: string, path: string, init: RequestInit =
   try {
     response = await fetch(`${baseUrl}${path}`, init)
   } catch {
-    throw new ApiError(0, '서버에 연결할 수 없습니다.')
+    throw new ApiError(0, 'Unable to reach the server.')
   }
   if (!response.ok) {
-    throw new ApiError(response.status, `요청을 처리하지 못했습니다. (${response.status})`)
+    throw new ApiError(response.status, `Request failed (${response.status}).`)
   }
   return response
 }

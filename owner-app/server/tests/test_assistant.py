@@ -67,7 +67,7 @@ def test_customer_injection_text_is_separated_from_server_instructions():
 
     assert result.status == "answered"
     instructions, input_text = provider.calls[0]
-    assert "매장 정보만" in instructions
+    assert "using only the facts in Store information" in instructions
     assert question not in instructions
     assert question in input_text
     assert CONFIG["paymentGuide"] in input_text
@@ -84,6 +84,28 @@ def test_provider_failure_needs_owner():
             raise TimeoutError("slow")
 
     assert answer_question(CONFIG, "모르는 질문", FailingProvider()).status == "needs_owner"
+
+
+def test_available_model_interprets_question_before_returning_a_keyword_match():
+    provider = CapturingProvider("휴대폰의 간편결제로 이용하실 수 있습니다.")
+
+    result = answer_question(CONFIG, "현금이 없는데 휴대폰만 가져가도 살 수 있나요?", provider)
+
+    assert result.to_dict() == {
+        "status": "answered",
+        "answer": "휴대폰의 간편결제로 이용하실 수 있습니다.",
+        "source": "llm",
+    }
+
+
+def test_model_outage_preserves_the_existing_faq_answer():
+    class OfflineProvider:
+        def answer(self, _instructions, _input_text):
+            raise TimeoutError("offline")
+
+    result = answer_question(CONFIG, "영업시간 알려줘", OfflineProvider())
+
+    assert result.to_dict() == {"status": "answered", "answer": CONFIG["hours"], "source": "knowledge"}
 
 
 def test_empty_knowledge_needs_owner_without_calling_provider():

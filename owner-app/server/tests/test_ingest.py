@@ -123,9 +123,9 @@ def test_video_behavior_alert_is_stored_for_owner_review(store):
         {
             "id": "behavior-1",
             "kind": "behavior",
-            "label": "이상 행동 감지",
+            "label": "Unusual Activity",
             "tone": "red",
-            "title": "쓰러짐·눕기 의심",
+            "title": "Possible Fall or Lying Down",
             "occurredAt": "2026-10-23T14:08:00+09:00",
             "cameraId": "cam-01",
             "confirmed": False,

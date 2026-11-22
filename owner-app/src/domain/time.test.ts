@@ -24,11 +24,11 @@ describe('한국 시간 변환', () => {
   })
 
   test.each([
-    ['2026-10-22T15:05:00Z', '오전 12:05'],
-    ['2026-10-23T00:30:00Z', '오전 9:30'],
-    ['2026-10-23T03:00:00Z', '오후 12:00'],
-    ['2026-10-23T05:32:00Z', '오후 2:32'],
-    ['2026-10-23T14:59:00Z', '오후 11:59'],
+    ['2026-10-22T15:05:00Z', '12:05 AM'],
+    ['2026-10-23T00:30:00Z', '9:30 AM'],
+    ['2026-10-23T03:00:00Z', '12:00 PM'],
+    ['2026-10-23T05:32:00Z', '2:32 PM'],
+    ['2026-10-23T14:59:00Z', '11:59 PM'],
   ])('%s은 %s로 표시한다', (value, expected) => {
     expect(formatKstTime(value)).toBe(expected)
   })
@@ -50,24 +50,24 @@ describe('한국 시간 변환', () => {
 
 describe('날짜 표시', () => {
   test('월과 일을 앞의 0 없이 표시한다', () => {
-    expect(formatDayLabel('2026-11-02')).toBe('11월 2일')
+    expect(formatDayLabel('2026-11-02')).toBe('Nov 2')
   })
 
   test('요일을 구한다', () => {
-    expect(weekdayOf('2026-11-02')).toBe('월')
-    expect(weekdayOf('2026-11-01')).toBe('일')
+    expect(weekdayOf('2026-11-02')).toBe('Mon')
+    expect(weekdayOf('2026-11-01')).toBe('Sun')
   })
 
   test('홈의 날짜는 요일까지 표시한다', () => {
-    expect(formatKstDate(NOW)).toBe('10월 23일 금요일')
+    expect(formatKstDate(NOW)).toBe('Fri, Oct 23')
   })
 
   test('자정 직후도 한국 날짜와 요일로 표시한다', () => {
-    expect(formatKstDate('2026-11-01T15:30:00Z')).toBe('11월 2일 월요일')
+    expect(formatKstDate('2026-11-01T15:30:00Z')).toBe('Mon, Nov 2')
   })
 
   test('상세 시각은 날짜와 시각을 함께 표시한다', () => {
-    expect(formatKstDateTime('2026-11-02T14:32:00+09:00')).toBe('11월 2일 오후 2:32')
+    expect(formatKstDateTime('2026-11-02T14:32:00+09:00')).toBe('Nov 2 2:32 PM')
   })
 
   test('공지 날짜는 점으로 구분한다', () => {
@@ -77,11 +77,11 @@ describe('날짜 표시', () => {
 
 describe('이벤트 시각 표시', () => {
   test('오늘 이벤트는 시각만 보여준다', () => {
-    expect(formatEventTime('2026-10-23T14:08:00+09:00', NOW)).toBe('오후 2:08')
+    expect(formatEventTime('2026-10-23T14:08:00+09:00', NOW)).toBe('2:08 PM')
   })
 
   test('지난 이벤트는 날짜를 함께 보여준다', () => {
-    expect(formatEventTime('2026-10-22T16:40:00+09:00', NOW)).toBe('10.22 오후 4:40')
+    expect(formatEventTime('2026-10-22T16:40:00+09:00', NOW)).toBe('Oct 22 4:40 PM')
   })
 })
 

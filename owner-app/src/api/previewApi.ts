@@ -6,7 +6,7 @@ export function createPreviewApi(): KeeperApi {
   return {
     getDashboard: async () => ({
       store: {
-        name: '내 매장',
+        name: 'My Store',
         voice: 'F1',
         assistant: {
           intro: '',
@@ -28,18 +28,18 @@ export function createPreviewApi(): KeeperApi {
     }),
     getAlerts: async () => [],
     getAlert: async () => {
-      throw new ApiError(404, '알림을 찾을 수 없습니다.')
+      throw new ApiError(404, 'Alert not found.')
     },
     getMediaUrl: async () => {
-      throw new ApiError(404, '영상을 찾을 수 없습니다.')
+      throw new ApiError(404, 'Video not found.')
     },
     uploadRecording: async () => {
-      throw new ApiError(404, '카메라를 찾을 수 없습니다.')
+      throw new ApiError(404, 'Camera not found.')
     },
     confirmAlert: async () => {},
     markInquiryRead: async () => {},
     replyInquiry: async () => {
-      throw new ApiError(404, '문의를 찾을 수 없습니다.')
+      throw new ApiError(404, 'Inquiry not found.')
     },
     renameStore: async () => {},
     updateKioskVoice: async () => {},

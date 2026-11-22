@@ -33,25 +33,25 @@ DEFAULT_NOTIFICATION_SETTINGS = {
 }
 
 ALERT_PRESENTATION = {
-    "movement": {"label": "이상 행동 감지", "tone": "red", "title": "상품 이동 감지"},
-    "duration": {"label": "주의 행동 감지", "tone": "orange", "title": "냉장고 문 장시간 개방"},
-    "product": {"label": "이상 행동 감지", "tone": "green", "title": "상품 훼손 의심"},
+    "movement": {"label": "Unusual Activity", "tone": "red", "title": "Item Movement"},
+    "duration": {"label": "Review Needed", "tone": "orange", "title": "Fridge Door Left Open"},
+    "product": {"label": "Unusual Activity", "tone": "green", "title": "Possible Product Damage"},
 }
 
 BEHAVIOR_PRESENTATION = {
-    "theft_suspected": {"label": "이상 행동 감지", "tone": "red", "title": "도난 의심"},
-    "camera_tampering": {"label": "이상 행동 감지", "tone": "red", "title": "CCTV 훼손·가림 의심"},
-    "person_lying": {"label": "이상 행동 감지", "tone": "red", "title": "쓰러짐·눕기 의심"},
-    "door_open_suspected": {"label": "주의 행동 감지", "tone": "orange", "title": "냉장·냉동고 문 열림 의심"},
-    "entrance_exit": {"label": "영상 행동 감지", "tone": "blue", "title": "출입구 이동 감지"},
-    "payment_confirmed": {"label": "결제 확인", "tone": "green", "title": "키오스크 결제 연결"},
+    "theft_suspected": {"label": "Unusual Activity", "tone": "red", "title": "Possible Theft"},
+    "camera_tampering": {"label": "Unusual Activity", "tone": "red", "title": "Possible Camera Tampering"},
+    "person_lying": {"label": "Unusual Activity", "tone": "red", "title": "Possible Fall or Lying Down"},
+    "door_open_suspected": {"label": "Review Needed", "tone": "orange", "title": "Possible Fridge or Freezer Door Left Open"},
+    "entrance_exit": {"label": "Video-Based Event", "tone": "blue", "title": "Entry or Exit"},
+    "payment_confirmed": {"label": "Payment Verified", "tone": "green", "title": "Kiosk Payment Linked"},
 }
 
-PROPERTY_DAMAGE_PRESENTATION = {"label": "이상 행동 감지", "tone": "orange", "title": "기물 파손 의심"}
+PROPERTY_DAMAGE_PRESENTATION = {"label": "Unusual Activity", "tone": "orange", "title": "Possible Property Damage"}
 
 EXIT_PRESENTATION = {
-    "paid_exit": {"label": "결제 확인", "tone": "green", "title": "결제 완료 후 퇴장"},
-    "payment_check_required": {"label": "주의 행동 감지", "tone": "orange", "title": "결제 확인 필요"},
+    "paid_exit": {"label": "Payment Verified", "tone": "green", "title": "Exited After Payment"},
+    "payment_check_required": {"label": "Review Needed", "tone": "orange", "title": "Verify Payment"},
 }
 
 PRODUCT_DAMAGE_OPTIONAL_FIELDS = ("target", "source", "confidence", "reason", "personId")

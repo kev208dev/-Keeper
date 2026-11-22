@@ -33,35 +33,35 @@ function ReportResult({
 
   return (
     <>
-      <SectionHead title="감지 현황" />
+      <SectionHead title="Detection Overview" />
       <div className="report-summary">
-        <div className="eyebrow">{name} 감지 기록</div>
+        <div className="eyebrow">{name} Detected Events</div>
         <div className="big">
           {stats.detected}
-          <small>건</small>
+          <small>events</small>
         </div>
         <div className="duo">
           <div>
-            <div className="eyebrow">확인 완료</div>
+            <div className="eyebrow">Reviewed</div>
             <div className="value">{stats.resolved}</div>
           </div>
           <div>
-            <div className="eyebrow">확인 필요</div>
+            <div className="eyebrow">To Review</div>
             <div className="value value--blue">{stats.unconfirmed}</div>
           </div>
         </div>
       </div>
 
-      <SectionHead title="감지 추이" />
+      <SectionHead title="Detection Trends" />
       <div className="chartbox">
         <div className="d-flex chartbox__head">
-          <strong>기간별 감지 건수</strong>
+          <strong>Events by Period</strong>
           <span className="eyebrow">{formatPeriod(period)}</span>
         </div>
         {stats.detected === 0 ? (
-          <p className="feed-empty">아직 집계된 이벤트가 없습니다.</p>
+          <p className="feed-empty">No events recorded yet.</p>
         ) : (
-          <ol className="bars" aria-label="기간별 감지 건수">
+          <ol className="bars" aria-label="Events by Period">
             {trend.map((point) => (
               <li className="barcol" key={point.label}>
                 <div className="barnum">{point.count}</div>
@@ -78,10 +78,10 @@ function ReportResult({
         )}
       </div>
 
-      <SectionHead title="주요 기록" />
+      <SectionHead title="Key Events" />
       <div className="feed">
         {highlights.length === 0 ? (
-          <p className="feed-empty">이 기간에 기록된 감지가 없습니다.</p>
+          <p className="feed-empty">No detections in this period.</p>
         ) : (
           highlights.map((alert) => <AlertFeedEntry key={alert.id} alert={alert} cameras={cameras} now={now} />)
         )}
@@ -127,9 +127,9 @@ export default function ReportPage({ loadAlerts, cameras, revision, now }: Props
   return (
     <>
       <div className="page-intro page-intro--tight">
-        <p className="subline subline--flat">감지 이벤트와 처리 현황을 확인하세요.</p>
+        <p className="subline subline--flat">Review detections and their resolution status.</p>
       </div>
-      <div className="periods" role="group" aria-label="기간 선택">
+      <div className="periods" role="group" aria-label="Select Period">
         {reportPresets.map((item) => (
           <button
             type="button"
@@ -145,13 +145,13 @@ export default function ReportPage({ loadAlerts, cameras, revision, now }: Props
 
       {loadFailed && (
         <div className="load-failed">
-          <p>리포트를 불러오지 못했습니다.</p>
+          <p>Could not load the report.</p>
           <button type="button" className="wide-action" onClick={() => setRetryCount((count) => count + 1)}>
-            다시 시도
+            Try Again
           </button>
         </div>
       )}
-      {!result && !loadFailed && <p className="event-empty">불러오는 중입니다.</p>}
+      {!result && !loadFailed && <p className="event-empty">Loading...</p>}
       {result && (
         <ReportResult alerts={result.alerts} period={result.period} name={result.name} cameras={cameras} now={now} />
       )}

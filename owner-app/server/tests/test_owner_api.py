@@ -218,6 +218,6 @@ def test_door_alert_is_returned_with_presentation_fields(store):
 
     alert = store.dashboard(headers)["alerts"][0]
 
-    assert alert["label"] == "주의 행동 감지"
+    assert alert["label"] == "Review Needed"
     assert alert["tone"] == "orange"
-    assert alert["title"] == "냉장고 문 장시간 개방"
+    assert alert["title"] == "Fridge Door Left Open"

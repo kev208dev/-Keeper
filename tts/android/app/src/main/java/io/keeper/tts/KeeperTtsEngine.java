@@ -70,7 +70,7 @@ public final class KeeperTtsEngine {
       return;
     }
     if (loadFailure != null) {
-      main.post(() -> listener.onError("음성 모델을 준비하지 못했습니다.", loadFailure));
+      main.post(() -> listener.onError("Could not prepare the voice model.", loadFailure));
       return;
     }
     initialization.add(listener);
@@ -79,7 +79,7 @@ public final class KeeperTtsEngine {
     worker.execute(
         () -> {
           try {
-            notifyState("오프라인 음성 모델을 확인하고 있어요.");
+            notifyState("Checking the offline voice model...");
             File folder = prepareModel();
             environment = OrtEnvironment.getEnvironment();
             engine = Helper.loadTextToSpeech(new File(folder, "onnx").getPath(), false, environment);
@@ -90,7 +90,7 @@ public final class KeeperTtsEngine {
             loadFailure = error;
             loading = false;
             for (Listener waiting : initialization) {
-              main.post(() -> waiting.onError("음성 모델을 준비하지 못했습니다.", error));
+              main.post(() -> waiting.onError("Could not prepare the voice model.", error));
             }
           } finally {
             initialization.clear();
@@ -101,16 +101,16 @@ public final class KeeperTtsEngine {
   public void speak(String text, String voice, float speed, float volume, Listener listener) {
     String sentence = text == null ? "" : text.trim();
     if (sentence.isEmpty()) {
-      listener.onError("읽을 문장이 없습니다.", new IllegalArgumentException("empty text"));
+      listener.onError("Enter text to read.", new IllegalArgumentException("empty text"));
       return;
     }
     if (!ready || engine == null || environment == null) {
-      listener.onError("음성 모델이 아직 준비되지 않았습니다.", new IllegalStateException("not ready"));
+      listener.onError("The voice model is still starting.", new IllegalStateException("not ready"));
       return;
     }
     long request = generation.incrementAndGet();
     stopPlayer();
-    listener.onState("음성을 만들고 있어요.");
+    listener.onState("Preparing audio...");
     worker.execute(
         () -> {
           try {
@@ -125,7 +125,7 @@ public final class KeeperTtsEngine {
                                 .getPath()),
                         false,
                         environment))) {
-              result = engine.call(sentence, "ko", style.value, 5, speed, 0.3f, environment);
+              result = engine.call(sentence, "en", style.value, 5, speed, 0.3f, environment);
             }
             if (request != generation.get()) return;
             validateAudio(result.wav);
@@ -141,14 +141,14 @@ public final class KeeperTtsEngine {
                   play(audio, volume, request, listener);
                 });
           } catch (Throwable error) {
-            main.post(() -> listener.onError("음성을 만들지 못했습니다.", error));
+            main.post(() -> listener.onError("Could not create audio.", error));
           }
         });
   }
 
   public void replay(float volume, Listener listener) {
     if (lastAudio == null || !lastAudio.isFile()) {
-      listener.onError("다시 들을 음성이 없습니다.", new IllegalStateException("no audio"));
+      listener.onError("No audio to replay.", new IllegalStateException("no audio"));
       return;
     }
     long request = generation.incrementAndGet();
@@ -174,20 +174,20 @@ public final class KeeperTtsEngine {
       player.setOnCompletionListener(
           completed -> {
             stopPlayer();
-            if (request == generation.get()) listener.onState("음성 재생을 마쳤습니다.");
+            if (request == generation.get()) listener.onState("Audio complete.");
           });
       player.setOnErrorListener(
           (failed, what, extra) -> {
             stopPlayer();
-            listener.onError("음성을 재생하지 못했습니다.", new IOException("MediaPlayer " + what));
+            listener.onError("Could not play the audio.", new IOException("MediaPlayer " + what));
             return true;
           });
       player.prepare();
       player.start();
-      listener.onState("음성 안내를 재생하고 있어요.");
+      listener.onState("Playing the voice guide.");
     } catch (Throwable error) {
       stopPlayer();
-      listener.onError("음성을 재생하지 못했습니다.", error);
+      listener.onError("Could not play the audio.", error);
     }
   }
 

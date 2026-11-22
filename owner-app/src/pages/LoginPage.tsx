@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { ApiError, login } from '../api/httpApi'
 
 function loginFailureMessage(failure: unknown): string {
-  if (failure instanceof ApiError && failure.status === 401) return '이메일 또는 비밀번호가 올바르지 않습니다.'
-  if (failure instanceof ApiError && failure.status === 429) return '시도가 너무 많습니다. 잠시 후 다시 시도하세요.'
-  return '서버에 연결할 수 없습니다.'
+  if (failure instanceof ApiError && failure.status === 401) return 'Incorrect email address or password.'
+  if (failure instanceof ApiError && failure.status === 429) return 'Too many attempts. Try again shortly.'
+  return 'Unable to reach the server.'
 }
 
 type Props = {
@@ -35,10 +35,10 @@ export default function LoginPage({ baseUrl, onLogin, onSignup }: Props) {
     <div className="app">
       <main className="login">
         <form className="card login__form" onSubmit={submit}>
-          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
-          <h1>점주 로그인</h1>
+          <span className="logo"><img src="/brand/wordmark.svg?v=keeper-blue" alt="#Keeper" /></span>
+          <h1>Store Owner Sign In</h1>
           <label htmlFor="login-email">
-            이메일
+            Email
             <input
               id="login-email"
               type="email"
@@ -49,7 +49,7 @@ export default function LoginPage({ baseUrl, onLogin, onSignup }: Props) {
             />
           </label>
           <label htmlFor="login-password">
-            비밀번호
+            Password
             <input
               id="login-password"
               type="password"
@@ -65,10 +65,10 @@ export default function LoginPage({ baseUrl, onLogin, onSignup }: Props) {
             </p>
           )}
           <button type="submit" className="confirm-button login__submit" disabled={submitting}>
-            로그인
+            Sign In
           </button>
           <button type="button" className="login__switch" onClick={onSignup}>
-            회원가입
+            Create Account
           </button>
         </form>
       </main>

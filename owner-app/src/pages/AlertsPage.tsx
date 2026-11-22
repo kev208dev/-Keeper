@@ -14,9 +14,10 @@ import type { AlertFilter, AlertItem, Camera } from '../domain/types'
 import { NOTIFICATION_SETTINGS_HASH, alertHash } from '../tabs'
 
 const filters: { id: AlertFilter; label: string }[] = [
-  { id: 'all', label: '전체' },
-  { id: 'pending', label: '확인 필요' },
-  { id: 'done', label: '확인 완료' },
+  { id: 'all', label: 'All' },
+  { id: 'pending', label: 'To Review' },
+  { id: 'done', label: 'Reviewed' },
+  { id: 'activity', label: 'Visit History' },
 ]
 
 type Props = {
@@ -34,12 +35,12 @@ export default function AlertsPage({ alerts, cameras, now }: Props) {
     <>
       <div className="glass-alert-header">
         <div className="notice-top">
-          <h1>알림</h1>
+          <h1>{filter === 'activity' ? 'Visit History' : 'Alerts'}</h1>
           <a href={NOTIFICATION_SETTINGS_HASH}>
-            알림 설정 <Chevron size={16} />
+            Alert Settings <Chevron size={16} />
           </a>
         </div>
-        <div className="tabbar" role="group" aria-label="알림 필터">
+        <div className="tabbar" role="group" aria-label="Filter Alerts">
           {filters.map((item) => (
             <button
               type="button"
@@ -56,7 +57,7 @@ export default function AlertsPage({ alerts, cameras, now }: Props) {
 
       {groups.length === 0 && (
         <p className="event-empty">
-          {visible.length === 0 ? '아직 집계된 알림이 없습니다.' : '해당하는 알림이 없습니다.'}
+          {visible.length === 0 ? 'No alerts recorded yet.' : 'No matching alerts.'}
         </p>
       )}
       {groups.map((group) => (
@@ -88,7 +89,7 @@ export default function AlertsPage({ alerts, cameras, now }: Props) {
 
       <div className="context-note">
         <Icon name="information" size={15} />
-        AI 감지 결과는 확인을 돕는 정보입니다. 영상만으로 도난 여부를 단정하지 않습니다.
+        AI detections support human review. Confirm suspected incidents against footage and records.
       </div>
     </>
   )

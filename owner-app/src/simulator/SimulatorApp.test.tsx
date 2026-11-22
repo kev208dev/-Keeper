@@ -100,23 +100,23 @@ afterEach(() => {
 async function openSimulator() {
   window.localStorage.setItem(TOKEN_KEY, TOKEN)
   render(<SimulatorApp stepMs={0} />)
-  await screen.findByRole('heading', { name: '시뮬레이터' })
-  await waitFor(() => expect(screen.getByRole('button', { name: '시나리오 실행' })).toBeEnabled())
+  await screen.findByRole('heading', { name: 'Simulator' })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Run Scenario' })).toBeEnabled())
 }
 
 function logText() {
-  return within(screen.getByRole('region', { name: '보낸 기록' })).getByRole('list').textContent
+  return within(screen.getByRole('region', { name: 'Event History' })).getByRole('list').textContent
 }
 
 describe('접속', () => {
   test('로그인하지 않았으면 로그인 화면을 보여 주고, 로그인하면 시뮬레이터가 열린다', async () => {
     render(<SimulatorApp stepMs={0} />)
 
-    await userEvent.type(screen.getByLabelText('이메일'), 'owner@keeper.test')
-    await userEvent.type(screen.getByLabelText('비밀번호'), 'right-password')
-    await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+    await userEvent.type(screen.getByLabelText('Email'), 'owner@keeper.test')
+    await userEvent.type(screen.getByLabelText('Password'), 'right-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 
-    expect(await screen.findByRole('heading', { name: '시뮬레이터' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Simulator' })).toBeInTheDocument()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBe(TOKEN)
   })
 
@@ -149,7 +149,7 @@ describe('접속', () => {
 
     await openSimulator()
 
-    await userEvent.click(screen.getByRole('button', { name: '상품 이동 감지' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Detect Item Movement' }))
 
     await waitFor(() => expect(server.state.keysUsed).toEqual([DEVICE_KEY]))
   })
@@ -160,7 +160,7 @@ describe('접속', () => {
     await openSimulator()
 
     await waitFor(() => expect(server.state.issued).toBe(1))
-    await userEvent.click(await screen.findByRole('button', { name: '상품 이동 감지' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Detect Item Movement' }))
     await waitFor(() => expect(server.state.keysUsed).toEqual([DEVICE_KEY]))
   })
 
@@ -170,7 +170,7 @@ describe('접속', () => {
 
     render(<SimulatorApp stepMs={0} />)
 
-    expect(await screen.findByRole('heading', { name: '점주 로그인' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Store Owner Sign In' })).toBeInTheDocument()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
@@ -180,7 +180,7 @@ describe('접속', () => {
 
     render(<SimulatorApp stepMs={0} />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('기기 키를 너무 많이 만들었습니다')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many device keys created')
   })
 
   test('서버가 꺼져 있으면 알려 준다', async () => {
@@ -189,28 +189,28 @@ describe('접속', () => {
 
     render(<SimulatorApp stepMs={0} />)
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('서버에 연결할 수 없습니다.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to reach the server.')
   })
 })
 
-describe('이벤트 하나씩 보내기', () => {
+describe('Send Individual Events', () => {
   test('버튼을 누르면 기기 키로 이벤트를 보내고 기록에 남긴다', async () => {
     await openSimulator()
 
-    await userEvent.click(screen.getByRole('button', { name: '상품 훼손 의심' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Possible Product Damage' }))
 
     await waitFor(() => expect(server.state.events.map((event) => event.type)).toEqual(['alert.product_damage']))
     expect(server.state.keysUsed).toEqual([DEVICE_KEY])
-    await waitFor(() => expect(logText()).toContain('상품 훼손 의심 감지'))
-    expect(logText()).toContain('반영')
+    await waitFor(() => expect(logText()).toContain('Possible Product Damage'))
+    expect(logText()).toContain('Applied')
   })
 
   test('클립은 상품 이동을 보낸 뒤에만 보낼 수 있고 그 알림을 가리킨다', async () => {
     await openSimulator()
-    const clip = screen.getByRole('button', { name: '영상 클립 생성' })
+    const clip = screen.getByRole('button', { name: 'Create Event Clip' })
     expect(clip).toBeDisabled()
 
-    await userEvent.click(screen.getByRole('button', { name: '상품 이동 감지' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Detect Item Movement' }))
     await waitFor(() => expect(clip).toBeEnabled())
     await userEvent.click(clip)
 
@@ -222,10 +222,10 @@ describe('이벤트 하나씩 보내기', () => {
 
   test('문 닫힘은 문을 연 뒤에만 보낼 수 있고 그 알림을 가리킨다', async () => {
     await openSimulator()
-    const closed = screen.getByRole('button', { name: '냉장고 문 닫힘' })
+    const closed = screen.getByRole('button', { name: 'Fridge door closed' })
     expect(closed).toBeDisabled()
 
-    await userEvent.click(screen.getByRole('button', { name: '냉장고 문 개방' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fridge Door Open' }))
     await waitFor(() => expect(closed).toBeEnabled())
     await userEvent.click(closed)
 
@@ -234,8 +234,8 @@ describe('이벤트 하나씩 보내기', () => {
   })
 
   test.each([
-    ['문의 (점주 전달)', 'forwarded'],
-    ['문의 (AI 해결)', 'ai_resolved'],
+    ['Inquiry (Forwarded to Owner)', 'forwarded'],
+    ['Inquiry (AI Resolved)', 'ai_resolved'],
   ])('%s 버튼은 문의 이벤트를 보낸다', async (name, status) => {
     await openSimulator()
 
@@ -250,19 +250,19 @@ describe('이벤트 하나씩 보내기', () => {
     await openSimulator()
     const file = new File(['video'], 'demo.mp4', { type: 'video/mp4' })
 
-    await userEvent.upload(screen.getByLabelText('CCTV 영상 파일'), file)
+    await userEvent.upload(screen.getByLabelText('CCTV Video File'), file)
 
     await waitFor(() => expect(server.state.uploads).toHaveLength(1))
     expect(server.state.uploads[0].path).toContain('/api/cameras/cam-01/recordings?')
-    expect(logText()).toContain('영상 등록 완료')
+    expect(logText()).toContain('demo.mp4 registered')
   })
 
   test('카메라 버튼은 상태를 바꾸고 화면에도 반영한다', async () => {
     await openSimulator()
 
-    await userEvent.click(screen.getByRole('button', { name: '카메라 01 연결 끊기' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Camera 01 Disconnect' }))
 
-    expect(await screen.findByRole('button', { name: '카메라 01 연결하기' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Camera 01 Connect' })).toBeInTheDocument()
     expect(server.state.events[0]).toMatchObject({ cameraId: 'cam-01', status: 'disconnected' })
   })
 
@@ -270,50 +270,50 @@ describe('이벤트 하나씩 보내기', () => {
     await openSimulator()
     server.state.offline = true
 
-    await userEvent.click(screen.getByRole('button', { name: '상품 이동 감지' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Detect Item Movement' }))
 
-    await waitFor(() => expect(logText()).toContain('실패'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('서버에 연결할 수 없습니다.')
-    expect(screen.getByRole('button', { name: '영상 클립 생성' })).toBeDisabled()
+    await waitFor(() => expect(logText()).toContain('Failed'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to reach the server.')
+    expect(screen.getByRole('button', { name: 'Create Event Clip' })).toBeDisabled()
   })
 })
 
-describe('전체 시나리오', () => {
-  test('수동 모드는 촬영자가 한 단계씩 진행하고 처음부터 다시 시작할 수 있다', async () => {
+describe('Full Scenario', () => {
+  test('수동 모드는 촬영자가 한 steps씩 진행하고 처음부터 다시 시작할 수 있다', async () => {
     await openSimulator()
 
-    await userEvent.click(screen.getByRole('button', { name: '수동 시나리오 준비' }))
-    expect(screen.getByText('0 / 13 단계')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '다음 단계' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Prepare Manual Scenario' }))
+    expect(screen.getByText('0 / 13 steps')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next Step' }))
     await waitFor(() => expect(server.state.events).toHaveLength(1))
-    expect(screen.getByText('1 / 13 단계')).toBeInTheDocument()
+    expect(screen.getByText('1 / 13 steps')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '처음부터' }))
-    expect(screen.getByText('0 / 13 단계')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start Over' }))
+    expect(screen.getByText('0 / 13 steps')).toBeInTheDocument()
   })
 
-  test('모든 단계를 순서대로 보내고 재전송은 중복으로 기록한다', async () => {
+  test('모든 steps를 순서대로 보내고 재전송은 중복으로 기록한다', async () => {
     await openSimulator()
 
-    await userEvent.click(screen.getByRole('button', { name: '시나리오 실행' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run Scenario' }))
 
-    await waitFor(() => expect(logText()).toContain('시나리오 끝'))
+    await waitFor(() => expect(logText()).toContain('Scenario Complete'))
     expect(server.state.events).toHaveLength(13)
     expect(server.state.events.at(-1)!.type).toBe('door.closed')
-    expect(logText()).toContain('중복이라 무시됨')
+    expect(logText()).toContain('Duplicate ignored')
   })
 
   test('실행 중에는 다른 이벤트를 보낼 수 없고 중지할 수 있다', async () => {
     window.localStorage.setItem(TOKEN_KEY, TOKEN)
     render(<SimulatorApp stepMs={20} />)
-    await userEvent.click(await screen.findByRole('button', { name: '시나리오 실행' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Run Scenario' }))
 
-    expect(await screen.findByRole('button', { name: /^중지/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '상품 이동 감지' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /^Stop/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Detect Item Movement' })).toBeDisabled()
 
-    await userEvent.click(screen.getByRole('button', { name: /^중지/ }))
+    await userEvent.click(screen.getByRole('button', { name: /^Stop/ }))
 
-    await waitFor(() => expect(logText()).toContain('시나리오 중지'))
+    await waitFor(() => expect(logText()).toContain('Stop Scenario'))
     expect(server.state.events.length).toBeLessThan(13)
   })
 
@@ -321,11 +321,11 @@ describe('전체 시나리오', () => {
     await openSimulator()
     server.state.offline = true
 
-    await userEvent.click(screen.getByRole('button', { name: '시나리오 실행' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run Scenario' }))
 
-    await waitFor(() => expect(logText()).toContain('시나리오 끝'))
+    await waitFor(() => expect(logText()).toContain('Scenario Complete'))
     expect(server.state.events).toHaveLength(0)
-    expect(logText()).toContain('실패')
+    expect(logText()).toContain('Failed')
   })
 })
 
@@ -344,7 +344,7 @@ describe('점주 답변', () => {
   test('답변이 없으면 안내를 보여 준다', async () => {
     await openSimulator()
 
-    expect(screen.getByText(/답변을 보내면 여기에 표시됩니다/)).toBeInTheDocument()
+    expect(screen.getByText(/Replies sent from the Owner App appear here/)).toBeInTheDocument()
   })
 
   test('열어 둔 동안 새 답변도 주기적으로 받는다', async () => {

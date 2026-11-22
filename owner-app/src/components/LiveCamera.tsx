@@ -13,7 +13,7 @@ export default function LiveCamera({ cameraId, fullScreen = false }: { cameraId:
         const response = await fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/cameras/${encodeURIComponent(cameraId)}/live-frame`, {
           headers: { Authorization: `Bearer ${readToken() ?? ''}` }, signal: controller.signal,
         })
-        if (!response.ok) throw new Error('입력 대기')
+        if (!response.ok) throw new Error('Waiting for input')
         const bitmap = await createImageBitmap(await response.blob())
         const element = canvas.current
         if (element && !controller.signal.aborted) {
@@ -31,10 +31,10 @@ export default function LiveCamera({ cameraId, fullScreen = false }: { cameraId:
   }, [cameraId])
   return <div style={fullScreen ? { position: 'fixed', inset: 0, background: '#000', zIndex: 1000 } : undefined}>
     <div className="preview" style={{ height: fullScreen ? '100%' : 'auto', aspectRatio: '16 / 9', borderRadius: fullScreen ? 0 : undefined }}>
-      <canvas ref={canvas} className="scene" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain', background: '#000' }} aria-label="실시간 CCTV 영상" />
-      <div className="cam-top"><span className="cam-label">{connected ? '● LIVE' : '라이브 입력 대기'}</span></div>
+      <canvas ref={canvas} className="scene" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain', background: '#000' }} aria-label="Live CCTV video" />
+      <div className="cam-top"><span className="cam-label">{connected ? '● LIVE' : 'Waiting for live feed'}</span></div>
     </div>
-    {!fullScreen && <><p className="subline">{connected ? '실시간 분석 중 · 감지 시 사건 영상이 자동 저장됩니다.' : '이 카메라의 실시간 입력을 기다리고 있습니다.'}</p>
-    <button type="button" className="wide-action" disabled={!connected} onClick={() => { window.location.search = new URLSearchParams({ live: cameraId }).toString() }}>실시간 영상 전체화면</button></>}
+    {!fullScreen && <><p className="subline">{connected ? 'Live analysis is running. Event clips are saved automatically.' : 'Waiting for this camera to send a live feed.'}</p>
+    <button type="button" className="wide-action" disabled={!connected} onClick={() => { window.location.search = new URLSearchParams({ live: cameraId }).toString() }}>Full Screen</button></>}
   </div>
 }

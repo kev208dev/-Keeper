@@ -72,8 +72,8 @@ _SENTINEL = object()
 @dataclass(frozen=True)
 class LiveConfig:
     camera_id: str
-    camera_name: str = "카메라"
-    camera_location: str = "매장"
+    camera_name: str = "Camera"
+    camera_location: str = "Store"
     inference_fps: float = 3.0
     pre_seconds: float = 10.0
     post_seconds: float = 15.0
@@ -1052,8 +1052,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Keeper 실시간 CCTV 감지 → 사건 클립 → 점주 알림")
     parser.add_argument("--source", required=True, help="rtsp://… URL, USB 카메라 번호(0) 또는 영상 파일 경로")
     parser.add_argument("--camera-id", required=True)
-    parser.add_argument("--camera-name", default="카메라")
-    parser.add_argument("--camera-location", default="매장")
+    parser.add_argument("--camera-name", default="Camera")
+    parser.add_argument("--camera-location", default="Store")
     parser.add_argument("--server", default="http://127.0.0.1:8000")
     parser.add_argument("--device-key", default=None, help="생략 시 KEEPER_DEVICE_KEY 환경 변수 사용(권장)")
     parser.add_argument("--device-id", default=None)
@@ -1099,7 +1099,7 @@ def main(argv: list[str] | None = None) -> int:
         max_clip_seconds=max(60.0, args.pre_seconds + args.post_seconds),
         queue_size=args.queue_size,
     )
-    zones = load_zones(args.roi) if args.roi else [VideoZone("매장", ((0, 0), (99999, 0), (99999, 99999), (0, 99999)))]
+    zones = load_zones(args.roi) if args.roi else [VideoZone("Store", ((0, 0), (99999, 0), (99999, 99999), (0, 99999)))]
     behavior = load_behavior_config(args.behavior_config) if args.behavior_config else BehaviorDetectionConfig()
     session = AnalysisSession(
         zones,

@@ -8,7 +8,7 @@ import { alerts, cameras, clips, demoNow, inquiries, notificationSettings, onlin
 const TOKEN = 'test-token'
 const TOKEN_KEY = 'keeper.token'
 const DEVICE_KEY = 'test-device-key'
-const HOME_MARKER = '지금 확인할 알림'
+const HOME_MARKER = 'Alerts to Review'
 
 type Call = { method: string; url: string }
 
@@ -97,9 +97,9 @@ function signedIn() {
 }
 
 async function login(password: string) {
-  await userEvent.type(screen.getByLabelText('이메일'), 'owner@keeper.test')
-  await userEvent.type(screen.getByLabelText('비밀번호'), password)
-  await userEvent.click(screen.getByRole('button', { name: '로그인' }))
+  await userEvent.type(screen.getByLabelText('Email'), 'owner@keeper.test')
+  await userEvent.type(screen.getByLabelText('Password'), password)
+  await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 }
 
 beforeEach(() => {
@@ -112,13 +112,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('로그인', () => {
+describe('Sign In', () => {
   test('로그인 전에는 로그인 화면만 보이고 서버에 데이터를 요청하지 않는다', () => {
     const server = createFakeServer()
 
     render(<App dataSource="api" />)
 
-    expect(screen.getByRole('heading', { name: '점주 로그인' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Store Owner Sign In' })).toBeInTheDocument()
     expect(server.calls).toEqual([])
   })
 
@@ -129,7 +129,7 @@ describe('로그인', () => {
     await login('right')
 
     expect(await screen.findByText(HOME_MARKER)).toBeInTheDocument()
-    expect(stat('확인 필요')).toHaveTextContent('1건')
+    expect(stat('To Review')).toHaveTextContent('1event')
     expect(window.localStorage.getItem(TOKEN_KEY)).toBe(TOKEN)
   })
 
@@ -139,7 +139,7 @@ describe('로그인', () => {
 
     await login('wrong')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('이메일 또는 비밀번호가 올바르지 않습니다.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email address or password.')
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
@@ -149,7 +149,7 @@ describe('로그인', () => {
 
     await login('limited')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('시도가 너무 많습니다.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.')
   })
 
   test('서버에 연결할 수 없으면 비밀번호 오류와 구분해서 안내한다', async () => {
@@ -158,7 +158,7 @@ describe('로그인', () => {
 
     await login('right')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('서버에 연결할 수 없습니다.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to reach the server.')
   })
 
   test('저장된 토큰이 있으면 바로 홈을 연다', async () => {
@@ -176,7 +176,7 @@ describe('로그인', () => {
 
     render(<App dataSource="api" />)
 
-    expect(await screen.findByRole('heading', { name: '점주 로그인' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Store Owner Sign In' })).toBeInTheDocument()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 
@@ -186,30 +186,30 @@ describe('로그인', () => {
     window.location.hash = '#settings'
     render(<App dataSource="api" />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '로그아웃' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign Out' }))
 
-    expect(screen.getByRole('heading', { name: '점주 로그인' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Store Owner Sign In' })).toBeInTheDocument()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
     expect(server.calls).toContainEqual({ method: 'POST', url: '/api/auth/logout' })
   })
 })
 
-describe('회원가입', () => {
+describe('Create Account', () => {
   async function openSignup() {
     render(<App dataSource="api" />)
-    await userEvent.click(screen.getByRole('button', { name: '회원가입' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create Account' }))
   }
 
   async function fillForm(overrides: { password?: string; passwordConfirm?: string; email?: string } = {}) {
     const { password = 'test-password', passwordConfirm = password, email = 'new@keeper.test' } = overrides
-    await userEvent.type(screen.getByLabelText('매장 이름'), '역삼 무인점')
-    await userEvent.type(screen.getByLabelText('이메일'), email)
-    await userEvent.type(screen.getByLabelText('비밀번호 (8자 이상)'), password)
-    await userEvent.type(screen.getByLabelText('비밀번호 확인'), passwordConfirm)
+    await userEvent.type(screen.getByLabelText('Store Name'), '역삼 무인점')
+    await userEvent.type(screen.getByLabelText('Email'), email)
+    await userEvent.type(screen.getByLabelText('Password (8+ characters)'), password)
+    await userEvent.type(screen.getByLabelText('Confirm Password'), passwordConfirm)
   }
 
   async function submit() {
-    await userEvent.click(screen.getByRole('button', { name: '가입하기' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create Account' }))
   }
 
   test('로그인 화면의 회원가입 버튼으로 가입 화면이 열린다', async () => {
@@ -217,16 +217,16 @@ describe('회원가입', () => {
 
     await openSignup()
 
-    expect(screen.getByRole('heading', { name: '점주 회원가입' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Create Store Owner Account' })).toBeInTheDocument()
   })
 
   test('이미 계정이 있으면 로그인 화면으로 돌아갈 수 있다', async () => {
     createFakeServer()
     await openSignup()
 
-    await userEvent.click(screen.getByRole('button', { name: '이미 계정이 있어요' }))
+    await userEvent.click(screen.getByRole('button', { name: 'I Already Have an Account' }))
 
-    expect(screen.getByRole('heading', { name: '점주 로그인' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Store Owner Sign In' })).toBeInTheDocument()
   })
 
   test('가입하면 기기 키를 보여주고 시작하기를 눌러야 앱으로 들어간다', async () => {
@@ -244,7 +244,7 @@ describe('회원가입', () => {
       password: 'test-password',
     })
 
-    await userEvent.click(screen.getByRole('button', { name: '시작하기' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Get Started' }))
 
     expect(await screen.findByText(HOME_MARKER)).toBeInTheDocument()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBe(TOKEN)
@@ -260,9 +260,9 @@ describe('회원가입', () => {
     await screen.findByText(DEVICE_KEY)
     vi.stubGlobal('navigator', { ...window.navigator, clipboard: { writeText } })
 
-    fireEvent.click(screen.getByRole('button', { name: '기기 키 복사' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Device Key' }))
 
-    expect(await screen.findByRole('status')).toHaveTextContent('복사했습니다.')
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied.')
     expect(writeText).toHaveBeenCalledWith(DEVICE_KEY)
   })
 
@@ -277,15 +277,15 @@ describe('회원가입', () => {
       clipboard: { writeText: () => Promise.reject(new Error('blocked')) },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '기기 키 복사' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Device Key' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('직접 선택해 복사')
+    expect(await screen.findByRole('alert')).toHaveTextContent('copy it manually')
   })
 
   test.each([
-    ['짧은 비밀번호', { password: 'short' }, '8자 이상'],
-    ['다른 비밀번호 확인', { passwordConfirm: 'different-password' }, '서로 다릅니다'],
-    ['잘못된 이메일', { email: 'not-an-email' }, '이메일 형식'],
+    ['짧은 비밀번호', { password: 'short' }, '8 characters'],
+    ['다른 비밀번호 확인', { passwordConfirm: 'different-password' }, 'Passwords do not match'],
+    ['잘못된 이메일', { email: 'not-an-email' }, 'valid email address'],
   ])('%s은 서버에 보내지 않고 안내한다', async (_name, overrides, message) => {
     const server = createFakeServer()
     await openSignup()
@@ -298,10 +298,10 @@ describe('회원가입', () => {
   })
 
   test.each([
-    [409, '이미 가입된 이메일입니다.'],
-    [422, '입력한 내용을 확인해 주세요.'],
-    [429, '시도가 너무 많습니다.'],
-    [500, '서버에 연결할 수 없습니다.'],
+    [409, 'This email address is already registered.'],
+    [422, 'Check the information you entered.'],
+    [429, 'Too many attempts.'],
+    [500, 'Unable to reach the server.'],
   ])('서버가 %i로 거부하면 안내하고 다시 시도할 수 있다', async (status, message) => {
     const server = createFakeServer()
     server.signupStatus = status
@@ -311,7 +311,7 @@ describe('회원가입', () => {
     await submit()
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
-    expect(screen.getByRole('button', { name: '가입하기' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Create Account' })).toBeEnabled()
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull()
   })
 })
@@ -333,7 +333,7 @@ describe('서버 데이터', () => {
     window.location.hash = '#alerts/e1'
     render(<App dataSource="api" />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '정상 행동' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Normal Activity' }))
 
     expect(server.calls).toContainEqual({ method: 'POST', url: '/api/alerts/e1/confirm' })
     expect(server.lastBody).toEqual({ resolution: 'normal' })
@@ -347,7 +347,7 @@ describe('서버 데이터', () => {
     window.location.hash = '#alerts/none'
     render(<App dataSource="api" />)
 
-    expect(await screen.findByText('알림을 찾을 수 없습니다.')).toBeInTheDocument()
+    expect(await screen.findByText('Alert not found.')).toBeInTheDocument()
     expect(server.calls).toContainEqual({ method: 'GET', url: '/api/alerts/none' })
   })
 
@@ -358,32 +358,32 @@ describe('서버 데이터', () => {
     render(<App dataSource="api" />)
 
     await userEvent.click(await screen.findByRole('button', { name: /결제 후 상품이 나오지 않아요/ }))
-    await userEvent.type(screen.getAllByLabelText('고객 문의 답변 입력')[0], '답변입니다{Enter}')
-    await screen.findByText('답변을 보냈어요')
+    await userEvent.type(screen.getAllByLabelText('Enter Customer Reply')[0], '답변입니다{Enter}')
+    await screen.findByText('Reply sent')
     expect(server.calls).toContainEqual({ method: 'POST', url: '/api/inquiries/q1/read' })
     expect(server.calls).toContainEqual({ method: 'POST', url: '/api/inquiries/q1/replies' })
     expect(server.lastBody).toEqual({ body: '답변입니다' })
 
     window.location.hash = '#settings'
-    await userEvent.click(await screen.findByRole('button', { name: /매장 정보/ }))
-    await userEvent.type(screen.getByLabelText('매장 이름'), '2호점{Enter}')
+    await userEvent.click(await screen.findByRole('button', { name: /Store Information/ }))
+    await userEvent.type(screen.getByLabelText('Store Name'), '2호점{Enter}')
     await vi.waitFor(() => expect(server.lastBody).toEqual({ name: `${store.name}2호점` }))
     expect(server.calls).toContainEqual({ method: 'PATCH', url: '/api/store' })
 
-    await userEvent.click(screen.getByRole('button', { name: /AI 매장 안내/ }))
-    await userEvent.clear(screen.getByLabelText('매장 소개'))
-    await userEvent.type(screen.getByLabelText('매장 소개'), '서버 저장 소개')
-    await userEvent.click(screen.getByRole('button', { name: 'AI 안내 저장' }))
+    await userEvent.click(screen.getByRole('button', { name: /AI Store Assistant/ }))
+    await userEvent.clear(screen.getByLabelText('Store Overview'))
+    await userEvent.type(screen.getByLabelText('Store Overview'), '서버 저장 소개')
+    await userEvent.click(screen.getByRole('button', { name: 'Save Assistant Settings' }))
     await vi.waitFor(() => expect(server.lastBody).toEqual({ ...store.assistant, intro: '서버 저장 소개' }))
     expect(server.calls).toContainEqual({ method: 'PUT', url: '/api/store/assistant' })
 
     window.location.hash = '#settings/notifications'
-    await userEvent.click(await screen.findByRole('switch', { name: '알림 소리' }))
+    await userEvent.click(await screen.findByRole('switch', { name: 'Notification Sound' }))
     await vi.waitFor(() => expect(server.lastBody).toEqual({ ...notificationSettings, sound: false }))
     expect(server.calls).toContainEqual({ method: 'PUT', url: '/api/notification-settings' })
 
     window.location.hash = '#settings/notices'
-    expect(await screen.findByText('등록된 공지사항이 없습니다.')).toBeInTheDocument()
+    expect(await screen.findByText('No announcements yet.')).toBeInTheDocument()
     expect(server.calls).toContainEqual({ method: 'GET', url: '/api/notices' })
   })
 
@@ -392,13 +392,13 @@ describe('서버 데이터', () => {
     signedIn()
     window.location.hash = '#alerts/e1'
     render(<App dataSource="api" />)
-    const button = await screen.findByRole('button', { name: '확인 완료' })
+    const button = await screen.findByRole('button', { name: 'Reviewed' })
 
     server.status = 500
     await userEvent.click(button)
 
-    expect(await screen.findByText(/서버에 연결할 수 없습니다/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '확인 완료' })).toBeEnabled()
+    expect(await screen.findByText(/Could not save the update/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reviewed' })).toBeEnabled()
   })
 
   test('리포트는 선택한 기간을 서버에 요청한다', async () => {
@@ -407,8 +407,8 @@ describe('서버 데이터', () => {
     render(<App dataSource="api" />)
     await screen.findByText(HOME_MARKER)
 
-    await userEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: '리포트' }))
-    await screen.findByText('감지 추이')
+    await userEvent.click(within(screen.getByRole('navigation')).getByRole('link', { name: 'Reports' }))
+    await screen.findByText('Detection Trends')
 
     expect(server.calls).toContainEqual({ method: 'GET', url: '/api/alerts?start=2026-10-17&end=2026-10-23' })
   })
@@ -419,11 +419,11 @@ describe('서버 데이터', () => {
     signedIn()
     render(<App dataSource="api" />)
 
-    await userEvent.click(await screen.findByRole('button', { name: '다시 시도' }))
-    expect(await screen.findByRole('button', { name: '다시 시도' })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Try Again' }))
+    expect(await screen.findByRole('button', { name: 'Try Again' })).toBeInTheDocument()
 
     server.offline = false
-    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try Again' }))
 
     expect(await screen.findByText(HOME_MARKER)).toBeInTheDocument()
   })
@@ -444,12 +444,12 @@ describe('주기적 갱신', () => {
     signedIn()
     render(<App dataSource="api" />)
     await tick(0)
-    expect(stat('확인 필요')).toHaveTextContent('1건')
+    expect(stat('To Review')).toHaveTextContent('1event')
 
     server.alerts = [{ ...alerts[1], id: 'new', confirmed: false }, ...server.alerts]
     await tick(10_000)
 
-    expect(stat('확인 필요')).toHaveTextContent('2건')
+    expect(stat('To Review')).toHaveTextContent('2events')
   })
 
   test('관리용 앱이 연결되면 다음 갱신 때 연동 대기 안내가 사라진다', async () => {
@@ -458,13 +458,13 @@ describe('주기적 갱신', () => {
     signedIn()
     render(<App dataSource="api" />)
     await tick(0)
-    expect(screen.getByText('연동 대기')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for Connection')).toBeInTheDocument()
 
     server.integration = onlineIntegration
     await tick(10_000)
 
-    expect(screen.getByText('운영 중')).toBeInTheDocument()
-    expect(screen.queryByText(/집계를 시작하지 않았습니다/)).not.toBeInTheDocument()
+    expect(screen.getByText('Online')).toBeInTheDocument()
+    expect(screen.queryByText(/Tracking will start when the store device connects/)).not.toBeInTheDocument()
   })
 
   test('연결이 끊기면 마지막 내용을 유지하고 복구되면 안내가 사라진다', async () => {
@@ -476,13 +476,13 @@ describe('주기적 갱신', () => {
     server.offline = true
     await tick(10_000)
 
-    expect(screen.getByText(/마지막으로 받은 내용/)).toBeInTheDocument()
-    expect(stat('확인 필요')).toHaveTextContent('1건')
+    expect(screen.getByText(/latest saved data/)).toBeInTheDocument()
+    expect(stat('To Review')).toHaveTextContent('1event')
 
     server.offline = false
     await tick(10_000)
 
-    expect(screen.queryByText(/마지막으로 받은 내용/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/latest saved data/)).not.toBeInTheDocument()
   })
 
   test('새 알림이 오면 화면에 알리고 잠시 뒤 사라진다', async () => {
@@ -494,11 +494,11 @@ describe('주기적 갱신', () => {
     server.alerts = [{ ...alerts[1], id: 'new', confirmed: false }, ...server.alerts]
     await tick(10_000)
 
-    expect(screen.getByText('상품 이동 감지', { selector: '.toast' })).toBeInTheDocument()
+    expect(screen.getByText(alerts[1].title, { selector: '.toast' })).toBeInTheDocument()
 
     await tick(2_500)
 
-    expect(screen.queryByText('상품 이동 감지', { selector: '.toast' })).not.toBeInTheDocument()
+    expect(screen.queryByText(alerts[1].title, { selector: '.toast' })).not.toBeInTheDocument()
   })
 
   test('새 소식이 여러 건이면 건수로 묶어 알린다', async () => {
@@ -514,7 +514,7 @@ describe('주기적 갱신', () => {
     ]
     await tick(10_000)
 
-    expect(screen.getByText('새 소식 2건이 있어요')).toBeInTheDocument()
+    expect(screen.getByText('2 new updates')).toBeInTheDocument()
   })
 
   test('처음 열 때 있던 알림은 새 소식으로 알리지 않는다', async () => {

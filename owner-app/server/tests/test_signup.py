@@ -98,7 +98,7 @@ def test_duplicate_email_is_rejected(client):
     response = signup(client, storeName="두 번째 매장")
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "이미 가입된 이메일입니다."
+    assert response.json()["detail"] == "This email address is already registered."
 
 
 def test_email_is_not_case_sensitive(client):

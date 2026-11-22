@@ -5,7 +5,7 @@
     {
       "applianceId": "drink-fridge-01",
       "type": "display_fridge",
-      "label": "음료 냉장고",
+      "label": "Beverage Fridge",
       "box": [500, 55, 1080, 760],
       "doors": [
         {
@@ -43,7 +43,7 @@
     {
       "applianceId": "icecream-freezer-01",
       "type": "ice_cream_freezer",
-      "label": "아이스크림 냉동고",
+      "label": "Ice Cream Freezer",
       "box": [980, 365, 1770, 870],
       "doors": [
         {

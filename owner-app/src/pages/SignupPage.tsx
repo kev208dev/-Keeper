@@ -3,10 +3,10 @@ import { ApiError, signup } from '../api/httpApi'
 import { getSignupError } from '../domain/rules'
 
 function signupFailureMessage(failure: unknown): string {
-  if (failure instanceof ApiError && failure.status === 409) return '이미 가입된 이메일입니다.'
-  if (failure instanceof ApiError && failure.status === 422) return '입력한 내용을 확인해 주세요.'
-  if (failure instanceof ApiError && failure.status === 429) return '시도가 너무 많습니다. 잠시 후 다시 시도하세요.'
-  return '서버에 연결할 수 없습니다.'
+  if (failure instanceof ApiError && failure.status === 409) return 'This email address is already registered.'
+  if (failure instanceof ApiError && failure.status === 422) return 'Check the information you entered.'
+  if (failure instanceof ApiError && failure.status === 429) return 'Too many attempts. Try again shortly.'
+  return 'Unable to reach the server.'
 }
 
 type Account = { token: string; deviceKey: string }
@@ -27,28 +27,27 @@ function DeviceKeyStep({ account, onDone }: { account: Account; onDone: (token: 
     <div className="app">
       <main className="login">
         <section className="card login__form">
-          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
-          <h1>가입이 완료되었습니다</h1>
+          <span className="logo"><img src="/brand/wordmark.svg?v=keeper-blue" alt="#Keeper" /></span>
+          <h1>Account Created</h1>
           <p className="caption">
-            아래 기기 키를 매장의 관리용 앱에 입력하면 매장이 연결됩니다. 이 키는 지금만 볼 수 있으니 안전한 곳에 저장해
-            주세요.
+            Enter this device key in the store device to connect it. Save the key securely because it is shown only once.
           </p>
           <code className="device-key">{account.deviceKey}</code>
           <button type="button" className="pill-button login__copy" onClick={() => void copy()}>
-            기기 키 복사
+            Copy Device Key
           </button>
           {copyState === 'copied' && (
             <p className="caption" role="status">
-              복사했습니다.
+              Copied.
             </p>
           )}
           {copyState === 'failed' && (
             <p className="field-error" role="alert">
-              복사하지 못했습니다. 키를 직접 선택해 복사해 주세요.
+              Could not copy. Select the key and copy it manually.
             </p>
           )}
           <button type="button" className="confirm-button login__submit" onClick={() => onDone(account.token)}>
-            시작하기
+            Get Started
           </button>
         </section>
       </main>
@@ -92,10 +91,10 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
     <div className="app">
       <main className="login">
         <form className="card login__form" onSubmit={submit} noValidate>
-          <span className="logo"><img src="/brand/wordmark.svg" alt="#Keeper" /></span>
-          <h1>점주 회원가입</h1>
+          <span className="logo"><img src="/brand/wordmark.svg?v=keeper-blue" alt="#Keeper" /></span>
+          <h1>Create Store Owner Account</h1>
           <label htmlFor="signup-store">
-            매장 이름
+            Store Name
             <input
               id="signup-store"
               autoComplete="organization"
@@ -104,7 +103,7 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
             />
           </label>
           <label htmlFor="signup-email">
-            이메일
+            Email
             <input
               id="signup-email"
               type="email"
@@ -114,7 +113,7 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
             />
           </label>
           <label htmlFor="signup-password">
-            비밀번호 (8자 이상)
+            Password (8+ characters)
             <input
               id="signup-password"
               type="password"
@@ -124,7 +123,7 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
             />
           </label>
           <label htmlFor="signup-password-confirm">
-            비밀번호 확인
+            Confirm Password
             <input
               id="signup-password-confirm"
               type="password"
@@ -139,10 +138,10 @@ export default function SignupPage({ baseUrl, onDone, onBack }: Props) {
             </p>
           )}
           <button type="submit" className="confirm-button login__submit" disabled={submitting}>
-            가입하기
+            Create Account
           </button>
           <button type="button" className="login__switch" onClick={onBack}>
-            이미 계정이 있어요
+            I Already Have an Account
           </button>
         </form>
       </main>

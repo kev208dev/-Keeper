@@ -2,11 +2,11 @@ import type { TabId } from '../tabs'
 import { Icon, type IconName } from './icons'
 
 const items: { id: TabId; label: string; icon: IconName }[] = [
-  { id: 'home', label: '홈', icon: 'home' },
+  { id: 'home', label: 'Home', icon: 'home' },
   { id: 'cctv', label: 'CCTV', icon: 'video' },
-  { id: 'alerts', label: '알림', icon: 'bell' },
-  { id: 'inquiries', label: '문의', icon: 'chatProcessing' },
-  { id: 'report', label: '리포트', icon: 'chartBar' },
+  { id: 'alerts', label: 'Alerts', icon: 'bell' },
+  { id: 'inquiries', label: 'Inquiries', icon: 'chatProcessing' },
+  { id: 'report', label: 'Reports', icon: 'chartBar' },
 ]
 
 type Props = {
@@ -16,7 +16,7 @@ type Props = {
 
 export default function BottomNav({ active, hasPendingAlerts }: Props) {
   return (
-    <nav className="floating-nav" aria-label="하단 메뉴">
+    <nav className="floating-nav" aria-label="Main navigation">
       {items.map(({ id, label, icon }) => {
         const isActive = id === active
         return (

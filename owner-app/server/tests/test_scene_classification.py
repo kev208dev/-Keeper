@@ -78,13 +78,13 @@ def test_former_theft_scene_is_classified_as_property_damage(tmp_path: Path):
     damage = [event for event in report.behavior_events if event.kind == "product_damage"]
     assert len(damage) == 1
     assert damage[0].track_id == 1
-    assert damage[0].reason == "기물 파손 가능성이 감지되어 영상 확인이 필요합니다."
+    assert damage[0].reason == "Possible property damage detected. Review the video."
     event = build_analysis_alert_event("analysis-1", "cam-01", damage[0], "2026-11-04T12:00:00+09:00")
     assert event["type"] == "alert.product_damage"
     assert event["target"] == "property"
     assert event["source"] == "analysis"
     assert event["personId"] == "Human 1"
-    assert "확정" not in event["reason"]
+    assert "confirmed" not in event["reason"].lower()
 
 
 def test_former_theft_scene_creates_no_theft_alert(tmp_path: Path):
@@ -104,7 +104,7 @@ def test_former_theft_scene_creates_no_theft_alert(tmp_path: Path):
     # The unpaid exit is only a payment check request, never a theft claim.
     exit_event = next(event for event in report.behavior_events if event.kind == "entrance_exit")
     assert exit_event.details["exitStatus"] == "payment_check_required"
-    assert "절도를 확정하지 않습니다" in exit_event.reason
+    assert "Video alone cannot establish theft" in exit_event.reason
 
 
 def test_shelf_to_exit_without_payment_is_not_theft():

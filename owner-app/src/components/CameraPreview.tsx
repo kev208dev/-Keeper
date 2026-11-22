@@ -74,19 +74,19 @@ export default function CameraPreview({ title, caption, connected, mediaId, load
           playsInline
           preload="metadata"
           role="video"
-          aria-label={`${title} 영상`}
+          aria-label={`${title} video`}
         />
       ) : (
         <StoreScene />
       )}
       <div className="cam-top">
-        <span className="cam-label">{videoUrl ? '녹화영상' : '영상 연결 전'}</span>
+        <span className="cam-label">{videoUrl ? 'Recorded Video' : 'Waiting for video'}</span>
         <span className="cam-status">
           <span className="tiny-dot" />
-          {connected ? '연결됨' : '연결 끊김'}
+          {connected ? 'Connected' : 'Disconnected'}
         </span>
       </div>
-      {failed && <p className="camera-error" role="alert">영상을 불러오지 못했습니다. 서버 연결을 확인해 주세요.</p>}
+      {failed && <p className="camera-error" role="alert">Video unavailable. Check the server connection.</p>}
       <div className="cam-bottom">
         <div>
           <strong>{title}</strong>

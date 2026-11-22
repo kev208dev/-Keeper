@@ -1,7 +1,8 @@
 import type { Period } from './types'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const monthDayFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
 
 const dayFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Seoul',
@@ -35,7 +36,7 @@ export function shiftDay(day: string, delta: number): string {
 
 export function formatKstTime(value: Date | string): string {
   const [hour, minute] = timeFormat.format(new Date(value)).split(':').map(Number)
-  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(minute).padStart(2, '0')}`
+  return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
 export function weekdayOf(day: string): string {
@@ -43,13 +44,12 @@ export function weekdayOf(day: string): string {
 }
 
 export function formatDayLabel(day: string): string {
-  const [, month, date] = day.split('-').map(Number)
-  return `${month}월 ${date}일`
+  return monthDayFormat.format(new Date(`${day}T00:00:00Z`))
 }
 
 export function formatKstDate(value: Date | string): string {
   const day = kstDay(value)
-  return `${formatDayLabel(day)} ${weekdayOf(day)}요일`
+  return `${weekdayOf(day)}, ${formatDayLabel(day)}`
 }
 
 export function formatKstDateTime(value: Date | string): string {
@@ -63,7 +63,7 @@ export function formatNoticeDate(value: Date | string): string {
 export function formatEventTime(value: Date | string, now: Date): string {
   const day = kstDay(value)
   if (day === kstDay(now)) return formatKstTime(value)
-  return `${day.slice(5).replace('-', '.')} ${formatKstTime(value)}`
+  return `${formatDayLabel(day)} ${formatKstTime(value)}`
 }
 
 export function formatPeriod({ start, end }: Period): string {

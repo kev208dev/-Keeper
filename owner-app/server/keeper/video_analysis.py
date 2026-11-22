@@ -258,7 +258,7 @@ class BehaviorDetector:
                     at_seconds,
                     min(0.99, motion / 128),
                     None,
-                    "화면 전체의 큰 변화와 사람 감지 단절이 지속돼 CCTV 상태 확인이 필요합니다.",
+                    "A sustained scene change interrupted person detection. Check the camera.",
                 )
         else:
             self._camera_motion_since = None
@@ -289,12 +289,12 @@ class BehaviorDetector:
             ):
                 if state.basis == "pose":
                     reason = (
-                        "관절 기반 몸통 기울기와 자세가 지속돼 쓰러짐·눕기 의심입니다. 영상 확인 필요."
+                        "Sustained torso tilt and pose suggest a possible fall or lying down. Review the video."
                     )
                 else:
                     reason = (
-                        "관절을 검출하지 못해 사람 박스 비율(낮은 신뢰도)로 판단했습니다. "
-                        "쓰러짐·눕기 의심, 영상 확인 필요."
+                        "Pose was unavailable, so the system used the person box ratio (lower confidence). "
+                        "Possible fall or lying down. Review the video."
                     )
                 events.extend(
                     self._emit_once(
@@ -327,7 +327,7 @@ class BehaviorDetector:
             at_seconds,
             0.75,
             at_door[0],
-            "냉장·냉동고 ROI에서 장시간 상호작용이 지속돼 문 상태 확인이 필요합니다.",
+            "Sustained activity near the fridge or freezer. Check whether the door is closed.",
         )
 
     def observe(
@@ -352,7 +352,7 @@ class BehaviorDetector:
                         at_seconds,
                         min(0.95, 0.4 + score),
                         track_id,
-                        "기물 파손 가능성이 감지되어 영상 확인이 필요합니다.",
+                        "Possible property damage detected. Review the video.",
                         {"target": "property"},
                     )
                 )
@@ -364,7 +364,7 @@ class BehaviorDetector:
                     at_seconds,
                     1.0,
                     track_id,
-                    "키오스크 ROI의 단일 추적 대상과 결제 알림이 연결됐습니다.",
+                    "A kiosk payment was linked to the tracked person in the kiosk area.",
                 )
             )
         return events
@@ -409,15 +409,15 @@ def classify_transition_events(
                     else person.last_seen_seconds,
                     1.0,
                     person.track_id,
-                    "키오스크 ROI의 단일 추적 대상과 결제 알림이 연결됐습니다.",
+                    "A kiosk payment was linked to the tracked person in the kiosk area.",
                 )
             )
         if person.exit_status == "paid_exit":
-            reason = "결제 이벤트가 연결된 사람이 퇴장했습니다. 결제 완료 후 퇴장."
+            reason = "The tracked person exited after a linked kiosk payment."
         elif person.exit_status == "payment_check_required":
             reason = (
-                "연결된 결제 이벤트 없이 퇴장했습니다. 결제 확인 필요(미결제 의심) — "
-                "영상만으로 절도를 확정하지 않습니다."
+                "The tracked person exited without a linked kiosk payment. Verify the payment records and footage. "
+                "Video alone cannot establish theft."
             )
         else:
             continue
@@ -924,8 +924,8 @@ def door_open_event(alert, open_alert_seconds: float) -> BehaviorEvent:
         observation.confidence,
         None,
         (
-            f"{observation.appliance_label} {observation.door_id}의 보정 기준 대비 개방률 추정치가 "
-            f"{open_alert_seconds:g}초 이상 열림 상태라 문 상태 확인이 필요합니다."
+            f"{observation.appliance_label} {observation.door_id} remained open relative to its calibrated baseline for "
+            f"at least {open_alert_seconds:g} seconds. Check the door."
         ),
         {
             "applianceId": observation.appliance_id,
@@ -1358,7 +1358,7 @@ def build_movement_event(
         "unpaid": False,
         "source": "analysis",
         "confidence": round(confidence, 4),
-        "reason": "사람 추적 대상이 관심 구역 사이를 이동해 영상 확인이 필요합니다.",
+        "reason": "A tracked person moved between monitored areas. Review the video.",
     }
     if person_id is not None:
         event.update(
@@ -1370,7 +1370,7 @@ def build_movement_event(
             }
         )
         if payment_event_id:
-            event["reason"] = "키오스크 앞의 단일 추적 대상과 결제 알림이 연결됐습니다."
+            event["reason"] = "A kiosk payment was linked to the person in front of the kiosk."
     return event
 
 
@@ -1619,8 +1619,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--device-key", required=True)
     parser.add_argument("--device-id", default="video-analyzer")
     parser.add_argument("--camera-id", default="cam-01")
-    parser.add_argument("--camera-name", default="카메라 01")
-    parser.add_argument("--camera-location", default="매장")
+    parser.add_argument("--camera-name", default="Camera 01")
+    parser.add_argument("--camera-location", default="Store")
     parser.add_argument("--sample-every", type=int, default=5)
     parser.add_argument(
         "--model",

@@ -15,7 +15,7 @@ from keeper import repository  # noqa: E402
 from keeper.db import connect, init_db, transaction  # noqa: E402
 
 EMAIL = "owner@keeper.local"
-STORE_NAME = "#Keeper 시연 매장"
+STORE_NAME = "#Keeper Demo Store"
 
 
 def _inside(path: Path, root: Path) -> Path:

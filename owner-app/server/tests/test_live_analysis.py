@@ -553,7 +553,7 @@ def test_live_alert_and_clip_reach_owner_dashboard_over_http(tmp_path: Path):
         since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat().replace("+00:00", "Z")
         dashboard = json.loads(call(f"/api/dashboard?since={urllib.parse.quote(since)}", token=token))
         [alert] = [item for item in dashboard["alerts"] if item["kind"] == "behavior"]
-        assert (alert["title"], alert["personId"], alert["category"]) == ("쓰러짐·눕기 의심", "Human 1", "person_lying")
+        assert (alert["title"], alert["personId"], alert["category"]) == ("Possible Fall or Lying Down", "Human 1", "person_lying")
         assert alert["detectionBasis"] == "box_fallback" and 0 < alert["confidence"] <= 0.5
         [clip] = [item for item in dashboard["clips"] if item["alertId"] == alert["id"]]
         media = call(f"/api/media/{clip['mediaId']}", token=token)

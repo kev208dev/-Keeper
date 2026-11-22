@@ -8,6 +8,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -25,6 +26,22 @@ public final class KeeperApiClient {
     this.deviceId = deviceId;
   }
 
+  public void sendDemoPayment(String eventId) throws IOException {
+    if (baseUrl.isEmpty()) throw new IOException("Set the server address.");
+    URL server = new URL(baseUrl);
+    if (!server.getProtocol().equals("http") || server.getHost().isEmpty()) {
+      throw new IOException("The local payment demo requires an HTTP server address.");
+    }
+    try {
+      JSONObject body = new JSONObject()
+          .put("eventId", eventId)
+          .put("occurredAt", Instant.now().toString());
+      exchange(new URL("http", server.getHost(), 18766, "/payments"), body);
+    } catch (JSONException error) {
+      throw new IOException("Could not create the demo payment event.", error);
+    }
+  }
+
   public void heartbeat() throws IOException {
     request("/ingest/heartbeat", new JSONObject());
   }
@@ -38,12 +55,12 @@ public final class KeeperApiClient {
               .put("occurredAt", inquiry.occurredAt)
               .put("title", inquiry.category)
               .put("note", inquiry.message)
-              .put("transcript", new JSONArray().put("고객: " + inquiry.message))
+              .put("transcript", new JSONArray().put("Customer: " + inquiry.message))
               .put("status", "forwarded")
               .put("deviceId", deviceId);
       return request("/ingest/events", body).optString("status", "accepted");
     } catch (JSONException error) {
-      throw new IOException("문의 데이터를 만들지 못했습니다.", error);
+      throw new IOException("Could not create the inquiry.", error);
     }
   }
 
@@ -72,7 +89,7 @@ public final class KeeperApiClient {
       return AssistantReply.parse(
           exchange("/ingest/assistant/answer", new JSONObject().put("question", question)));
     } catch (JSONException error) {
-      throw new IOException("질문 데이터를 만들지 못했습니다.", error);
+      throw new IOException("Could not create the question.", error);
     }
   }
 
@@ -87,7 +104,7 @@ public final class KeeperApiClient {
     try {
       return new JSONObject(response);
     } catch (JSONException error) {
-      throw new IOException("서버 응답 형식이 올바르지 않습니다.", error);
+      throw new IOException("The server response was invalid.", error);
     }
   }
 
@@ -96,14 +113,19 @@ public final class KeeperApiClient {
     try {
       return new JSONArray(response);
     } catch (JSONException error) {
-      throw new IOException("서버 응답 형식이 올바르지 않습니다.", error);
+      throw new IOException("The server response was invalid.", error);
     }
   }
 
   private String exchange(String path, JSONObject body) throws IOException {
-    if (baseUrl.isEmpty()) throw new IOException("서버 주소를 설정해 주세요.");
-    if (deviceKey.isEmpty()) throw new IOException("기기 키를 설정해 주세요.");
-    HttpURLConnection connection = (HttpURLConnection) new URL(baseUrl + path).openConnection();
+    if (baseUrl.isEmpty()) throw new IOException("Set the server address.");
+    return exchange(new URL(baseUrl + path), body);
+  }
+
+  private String exchange(URL url, JSONObject body) throws IOException {
+    if (deviceKey.isEmpty()) throw new IOException("Set the device key.");
+    HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+    connection.setInstanceFollowRedirects(false);
     try {
       connection.setConnectTimeout(5_000);
       connection.setReadTimeout(15_000);
@@ -128,7 +150,7 @@ public final class KeeperApiClient {
           // Plain-text and empty error bodies remain useful as-is.
         }
         throw new IOException(
-            detail.isEmpty() ? "서버 요청에 실패했습니다. (" + status + ")" : detail + " (" + status + ")");
+            detail.isEmpty() ? "Server request failed (" + status + ")" : detail + " (" + status + ")");
       }
       return response;
     } finally {

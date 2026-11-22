@@ -1,8 +1,7 @@
 """OpenCV drawing for analysis videos: person boxes, joints, skeletons, doors.
 
-Korean labels need a TrueType font, which OpenCV's Hershey fonts do not provide. Pillow is
-used for the label text when it and a Korean font are available (set KEEPER_OVERLAY_FONT to
-choose one); otherwise an ASCII label with the same information is drawn.
+English demo labels are produced while the detector renders the original footage.
+Pillow uses a TrueType font if available; OpenCV supplies an ASCII fallback.
 """
 
 from __future__ import annotations
@@ -31,10 +30,12 @@ DOOR_COLORS: dict[str, Color] = {
     "closed": (230, 170, 40),
     "unknown": UNCERTAIN_COLOR,
 }
-DOOR_STATE_LABELS = {"open": "열림", "closed": "닫힘", "unknown": "판단 불가"}
+DOOR_STATE_LABELS = {"open": "Open", "closed": "Closed", "unknown": "Unknown"}
 DOOR_STATE_ASCII = {"open": "OPEN", "closed": "CLOSED", "unknown": "UNKNOWN"}
 
 FONT_CANDIDATES = (
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/System/Library/Fonts/AppleSDGothicNeo.ttc",
     "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
     "C:/Windows/Fonts/malgun.ttf",
@@ -60,8 +61,8 @@ def person_label(track_id: int, paid: bool, dwell_seconds: float, ascii_only: bo
     if ascii_only:
         status = "PAID" if paid else "PAYMENT PENDING"
         return f"Human {track_id} | {status} | Dwell {format_duration(dwell_seconds)}"
-    status = "결제 완료" if paid else "결제 확인 전"
-    return f"Human {track_id} | {status} | 체류 {format_duration(dwell_seconds)}"
+    status = "Paid" if paid else "Payment unverified"
+    return f"Human {track_id} | {status} | Dwell {format_duration(dwell_seconds)}"
 
 
 @lru_cache(maxsize=1)
@@ -109,7 +110,7 @@ def draw_label(frame: np.ndarray, text: str, ascii_text: str, anchor: tuple[int,
         )
     height, width = label.shape[:2]
     top = max(0, y - height)
-    left = max(0, min(x, frame.shape[1] - 1))
+    left = max(0, min(x, frame.shape[1] - width))
     right = min(frame.shape[1], left + width)
     bottom = min(frame.shape[0], top + height)
     if right > left and bottom > top:
@@ -170,8 +171,16 @@ def draw_person(
 def door_label(observation: DoorObservation, ascii_only: bool = False) -> str:
     percentage = "--" if observation.open_percentage is None else f"{observation.open_percentage:.0f}%"
     states = DOOR_STATE_ASCII if ascii_only else DOOR_STATE_LABELS
-    conf = "conf" if ascii_only else "신뢰도"
+    conf = "conf" if ascii_only else "Conf."
     return f"{observation.door_id} {states[observation.state]} {percentage} ({conf} {observation.confidence:.2f})"
+
+
+def english_appliance_name(label: str) -> str:
+    return {
+        "음료 냉장고": "Beverage Fridge",
+        "아이스크림 냉동고": "Ice Cream Freezer",
+        "냉동고": "Freezer",
+    }.get(label, label)
 
 
 def draw_appliances(
@@ -184,7 +193,7 @@ def draw_appliances(
         cv2.rectangle(frame, (x1, y1), (x2, y2), APPLIANCE_COLOR, 2)
         draw_label(
             frame,
-            f"{appliance.label} ({appliance.appliance_id})",
+            f"{english_appliance_name(appliance.label)} ({appliance.appliance_id})",
             appliance.appliance_id,
             (x1, y1),
             APPLIANCE_COLOR,
